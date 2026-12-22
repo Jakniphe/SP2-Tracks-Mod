@@ -1,0 +1,133 @@
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Assets.Scripts.Craft;
+using Assets.Scripts.Craft.Parts.Modifiers;
+using Assets.Scripts.Craft.Parts.Modifiers.Powertrain;
+using HarmonyLib;
+using UnityEngine;
+
+namespace Tracks
+{
+    // Turning asks the engine for power by itself: the engine's throttle rises to what the turn needs when the pilot gives less.
+    internal static class TurnPower
+    {
+        public const float TurnSpeed = 4f;      // m/s of the faster track, where the added throttle reaches zero
+        private const float EaseTime = 0.3f;    // s
+        private const float FullPowerSpeed = 2f;  // m/s, full added throttle up to here
+
+        internal sealed class Engine
+        {
+            public IPowertrain Powertrain;
+            private float turn, easedAt;
+
+            // The turn input as the engine's throttle follows it.
+            public float Ease(float asked)
+            {
+                turn = Mathf.Lerp(asked, turn, Mathf.Exp((easedAt - Time.time) / EaseTime));
+                if (turn < 0.01f) turn = 0f;
+                easedAt = Time.time;
+                return turn;
+            }
+
+            public readonly List<SprocketScript> Sprockets = new List<SprocketScript>();
+        }
+
+        private static readonly ConditionalWeakTable<AircraftScript, List<SprocketScript>> Crafts = new ConditionalWeakTable<AircraftScript, List<SprocketScript>>();
+        private static readonly ConditionalWeakTable<IPowertrain, TrackClutch> Clutches = new ConditionalWeakTable<IPowertrain, TrackClutch>();
+
+        // One clutch per engine, however many tracks it drives.
+        public static TrackClutch Clutch(IPowertrain powertrain) { return Clutches.GetValue(powertrain, p => new TrackClutch(p)); }
+
+        public static void Join(SprocketScript sprocket)
+        {
+            List<SprocketScript> all = Crafts.GetOrCreateValue(sprocket.PartScript.Aircraft);
+            all.RemoveAll(s => s == null);
+            if (!all.Contains(sprocket)) all.Add(sprocket);
+        }
+
+        // This outside track's share of the power the turn takes from the inside tracks, W.
+        public static float FromInside(SprocketScript outside)
+        {
+            if (!Crafts.TryGetValue(outside.PartScript.Aircraft, out List<SprocketScript> all)) return 0f;
+            float power = 0f;
+            int sharing = 0;
+            foreach (SprocketScript s in all)
+            {
+                if (s == null || s.Drive == null || s.PartScript.Aircraft != outside.PartScript.Aircraft) continue;
+                if (s.Side == outside.Side) sharing++;
+                else if (s.Drive.AngularVelocity * outside.Drive.AngularVelocity > 0f) power += s.Drive.TakenPower;
+            }
+            return power / Mathf.Max(1, sharing);
+        }
+
+        // The first track on the other side, if any.
+        public static SprocketScript Opposite(SprocketScript sprocket)
+        {
+            return Crafts.TryGetValue(sprocket.PartScript.Aircraft, out List<SprocketScript> all)
+                ? all.Find(s => s != null && s.Drive != null && s.Side != sprocket.Side && s.PartScript.Aircraft == sprocket.PartScript.Aircraft) : null;
+        }
+
+        private static readonly ConditionalWeakTable<InputControllerScript, Engine> Engines = new ConditionalWeakTable<InputControllerScript, Engine>();
+
+        public static void Register(IPowertrain powertrain, SprocketScript sprocket)
+        {
+            InputControllerScript throttle = (powertrain as PartModifierScript)?.PartScript.GetModifier<InputControllerScript>();
+            if (throttle == null) return;
+            Engine engine = Engines.GetOrCreateValue(throttle);
+            engine.Powertrain = powertrain;
+            if (!engine.Sprockets.Contains(sprocket)) engine.Sprockets.Add(sprocket);
+        }
+
+        public static bool TryGet(InputControllerScript throttle, out Engine engine) { return Engines.TryGetValue(throttle, out engine); }
+
+        public static float Throttle(InputControllerScript controller, Engine engine)
+        {
+            float turn = 0f, brake = 0f, fastest = 0f, forward = 0f;
+            foreach (SprocketScript s in engine.Sprockets)
+            {
+                if (s == null || s.PartScript.Aircraft != controller.PartScript.Aircraft) continue;
+                turn = Mathf.Max(turn, Mathf.Abs(s.TurnInput));
+                brake = Mathf.Max(brake, s.BrakeInput);
+                fastest = Mathf.Max(fastest, Mathf.Abs(s.TrackSpeed));
+                forward += s.TrackSpeed;
+            }
+            turn = engine.Ease(turn);
+            if (turn <= 0f) return controller.Value;
+            JTransmissionScript transmission = engine.Powertrain.PrimaryTransmission;
+            bool automatic = transmission != null && transmission.Data.TransmissionType == JTransmissionData.JTransmissionType.Automatic;
+            return Throttle(controller.Value, turn, brake, fastest, automatic, automatic && transmission.Gear < 0f && forward < -0.2f);
+        }
+
+        // A throttle below zero is reverse with an automatic gearbox, and braking without one.
+        internal static float Throttle(float pilot, float turn, float brake, float speed, bool automatic, bool reversing)
+        {
+            if (pilot < 0f && !automatic) return pilot;
+            float added = Mathf.Clamp01(turn) * (1f - Mathf.Clamp01(brake)) * Mathf.InverseLerp(TurnSpeed, FullPowerSpeed, speed);
+            if (added <= Mathf.Abs(pilot)) return pilot;
+            return pilot < 0f || (pilot == 0f && reversing) ? -added : added;
+        }
+    }
+
+    [HarmonyPatch(typeof(InputControllerScript), nameof(InputControllerScript.UpdateValue))]
+    internal static class ThrottlePatch
+    {
+        private static readonly AccessTools.FieldRef<InputControllerScript, float> Value =
+            AccessTools.FieldRefAccess<InputControllerScript, float>("<Value>k__BackingField");
+
+        private static void Postfix(InputControllerScript __instance)
+        {
+            if (__instance.Active && TurnPower.TryGet(__instance, out TurnPower.Engine engine))
+                Value(__instance) = TurnPower.Throttle(__instance, engine);
+        }
+    }
+
+    // The game steadies a locking differential when something light hangs on it; a sprocket is light.
+    [HarmonyPatch(typeof(DifferentialNodeBuilder), "DrivesLightShaft")]
+    internal static class LightShaftPatch
+    {
+        private static void Postfix(NWH.VehiclePhysics2.Powertrain.PowertrainComponent component, ref bool __result)
+        {
+            if (component is SprocketDrive) __result = true;
+        }
+    }
+}

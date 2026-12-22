@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Tracks</AssemblyName>
+    <RootNamespace>Tracks</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <DebugType>embedded</DebugType>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\SimplePlanes 2</GameDir>
+  </PropertyGroup>
+
+  <!-- The data folder is named after the game's exe, which differs between installs. -->
+  <PropertyGroup>
+    <ManagedDir Condition="'$(ManagedDir)' == '' And Exists('$(GameDir)\SimplePlanes 2_Data\Managed')">$(GameDir)\SimplePlanes 2_Data\Managed</ManagedDir>
+    <ManagedDir Condition="'$(ManagedDir)' == '' And Exists('$(GameDir)\SimplePlanes 2 (1.1)_Data\Managed')">$(GameDir)\SimplePlanes 2 (1.1)_Data\Managed</ManagedDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\*" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="BepInEx" HintPath="$(GameDir)\BepInEx\core\BepInEx.dll" Private="False" />
+    <Reference Include="0Harmony" HintPath="$(GameDir)\BepInEx\core\0Harmony.dll" Private="False" />
+    <Reference Include="Game" HintPath="$(ManagedDir)\Game.dll" Private="False" />
+    <Reference Include="Jundroo.Common" HintPath="$(ManagedDir)\Jundroo.Common.dll" Private="False" />
+    <Reference Include="Jundroo.Packages" HintPath="$(ManagedDir)\Jundroo.Packages.dll" Private="False" />
+    <Reference Include="NWH.Common" HintPath="$(ManagedDir)\NWH.Common.dll" Private="False" />
+    <Reference Include="NWH.WheelController" HintPath="$(ManagedDir)\NWH.WheelController.dll" Private="False" />
+    <Reference Include="ShapesRuntime" HintPath="$(ManagedDir)\ShapesRuntime.dll" Private="False" />
+    <Reference Include="Unity.InputSystem" HintPath="$(ManagedDir)\Unity.InputSystem.dll" Private="False" />
+    <Reference Include="UniTask" HintPath="$(ManagedDir)\UniTask.dll" Private="False" />
+    <Reference Include="Unity.Mathematics" HintPath="$(ManagedDir)\Unity.Mathematics.dll" Private="False" />
+    <Reference Include="NWH.VehiclePhysics2" HintPath="$(ManagedDir)\NWH.VehiclePhysics2.dll" Private="False" />
+    <Reference Include="FishNet.Runtime" HintPath="$(ManagedDir)\FishNet.Runtime.dll" Private="False" />
+    <Reference Include="UnityEngine" HintPath="$(ManagedDir)\UnityEngine.dll" Private="False" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(ManagedDir)\UnityEngine.CoreModule.dll" Private="False" />
+    <Reference Include="UnityEngine.PhysicsModule" HintPath="$(ManagedDir)\UnityEngine.PhysicsModule.dll" Private="False" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(ManagedDir)\UnityEngine.ImageConversionModule.dll" Private="False" />
+  </ItemGroup>
+
+</Project>

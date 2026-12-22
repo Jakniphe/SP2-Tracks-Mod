@@ -1,0 +1,217 @@
+using System;
+using Assets.Scripts.Craft;
+using Assets.Scripts.Craft.Parts;
+using Assets.Scripts.Craft.Parts.Modifiers;
+using Assets.Scripts.Craft.Parts.Modifiers.Powertrain;
+using Assets.Scripts.Craft.Parts.Modifiers.Powertrain.Tree;
+using Assets.Scripts.Craft.Parts.Modifiers.Variables;
+using Assets.Scripts.Flight;
+using NWH.Common.Utility;
+using UnityEngine;
+
+namespace Tracks
+{
+    // The sprocket at work: takes the engine's power at the hub, brakes, and turns the model. The part itself is fixed to what it is mounted on.
+    public class SprocketScript : PowertrainModifierScript
+    {
+        private const float FastestTurn = 1.0f;     // rad/s
+        private const float TurnGrip = 0.52f;       // of the friction, for the pull to the outside in a turn; the tracks slide sideways at 0.65
+        private const float TurnGain = 11f;
+        private const float PivotSpeed = 2.5f;      // m/s, below which the inside track may stop
+        private const float KeepsRolling = 0.25f;   // of the tank's speed, for the inside track above it: a stopped track has no power to pass on
+
+        private SprocketDrive _drive;
+        private TrackClutch _clutch;
+        private TurnLever _lever;
+        private float _turnLogged;
+        private int _turnsLogged;
+        private bool _driven;       // an engine is connected
+        private IInputController _brake, _turn;
+        private Transform _model;
+        private Track _track;
+        private float _angle;       // degrees
+        private float _side = 1f;   // +1 when the part's X points to the craft's right, -1 when mirrored
+        private bool _turned, _checked;
+        private float _flightTime;
+
+        public SprocketData Data { get; internal set; }
+
+        [VariableOutput("RPM")]
+        public float Rpm => _drive != null ? UnitConverter.AngularVelocityToRPM(_drive.AngularVelocity) : 0f;
+
+        [VariableOutput("Torque")]
+        public float Torque => _drive != null ? _drive.inputTorque : 0f;
+
+        internal Track Track => _track;
+        internal SprocketDrive Drive => _drive;
+        internal float Side => _side;
+
+        // What the pilot asks of this sprocket, and how fast it moves its track (m/s, forward above 0).
+        internal float Lever => _lever.Now;
+        internal float TurnInput => _turn != null ? _turn.Value : 0f;
+        internal float BrakeInput => (_brake != null ? Mathf.Max(0f, _brake.Value) : 0f) + (PartScript.Aircraft.Controls.ParkingBrake ? 1f : 0f);
+        internal float TrackSpeed => _drive != null ? _drive.AngularVelocity * Data.Size.PinRadius : 0f;
+
+        public override PowertrainNode CreatePowertrainNode(PowertrainNodeConnection inputConnection)
+        {
+            if (inputConnection == null) throw new ArgumentNullException(nameof(inputConnection));
+            inputConnection.ChildConnectionTransform = transform.Find(SprocketPart.EngineName);
+            return new PowertrainNode(this, inputConnection)
+            {
+                InitializePowertrain = (powertrain, input) =>
+                {
+                    _drive = NewDrive();
+                    _driven = true;
+                    TracksPlugin.Log.LogInfo("Sprocket #" + PartScript.Part.Id + " is connected to an engine");
+                    TurnPower.Register(powertrain, this);
+                    _clutch = TurnPower.Clutch(powertrain);
+                    _clutch.Add(this);
+                    return _drive;
+                }
+            };
+        }
+
+        protected override void RegisterUpdateMethods(in PartModifierUpdateRegistrar registrar)
+        {
+            registrar.RegisterStart(OnStart, CraftUpdateFlags.FlightDefault);
+            registrar.RegisterFixedUpdate(OnFixedUpdate, CraftUpdateFlags.FlightLocal);
+            registrar.RegisterLateUpdate(OnLateUpdate, CraftUpdateFlags.Default, 200);   // after the wheels have moved
+        }
+
+        public override void OnMirrored(PartData sourcePart)
+        {
+            base.OnMirrored(sourcePart);
+            SprocketData source = sourcePart.GetModifier<SprocketData>();
+            if (source != null) Data.MirrorFrom(source);
+        }
+
+        private void OnStart(in CraftUpdateFrameData frame)
+        {
+            _brake = GetInputController("Brake", controls => controls.Brake);
+            _turn = GetInputController("Turn", controls => controls.Roll);
+            TurnPower.Join(this);
+            _side = (Quaternion.Euler(PartScript.Part.Rotation) * Vector3.right).x < 0f ? -1f : 1f;
+        }
+
+        private void OnFixedUpdate(in CraftUpdateFrameData frame)
+        {
+            _drive ??= NewDrive();
+            if (!_checked && (_flightTime += frame.DeltaTime) > 2f) CheckEngine();
+            _track?.CarryWheels(TrackSpeed, _side);
+            if (_brake == null) return;
+            _clutch?.Step();
+            _drive.BrakeTorque = Mathf.Clamp01(BrakeInput) * Data.BrakeTorque;
+            Steer();
+            if (_drive.Grip == null && _track != null)
+            {
+                _drive.Grip = _track.Grip;
+                _drive.BeforeStep = () => _track.FeelGround(_side);
+                _drive.AfterStep = _track.PushTank;
+            }
+            // Without an engine, or with it switched off, the track still rolls and brakes.
+            if (!_drive.Stepped) _drive.ForwardStep(0f, 0f, frame.DeltaTime);
+            _drive.Stepped = false;
+        }
+
+        private SprocketDrive NewDrive()
+        {
+            return new SprocketDrive { name = "TrackSprocket-" + PartScript.Part.Id, inertia = Data.Size.SprocketInertia, PinRadius = Data.Size.PinRadius };
+        }
+
+        private void CheckEngine()
+        {
+            _checked = true;
+            if (_driven || !PartScript.Aircraft.IsPrimaryLocalPlayer) return;
+            string message = SprocketPart.Name + " #" + PartScript.Part.Id + " is not connected to an engine.";
+            FlightSceneScript.Instance.FlightUI.ShowMessage(message);
+            TracksPlugin.Log.LogInfo(message);
+        }
+
+        // Turning slows the track on the inside of the turn: the right one (side +1) for a right turn (turn above 0).
+        private void Steer()
+        {
+            _lever.Step(_turn.Value, Time.fixedDeltaTime);
+            float turn = Mathf.Clamp01(_lever.Now * _side);
+            _drive.TurnTorque = turn > 0f ? Data.BrakeTorque : 0f;
+            _drive.TurnSpeed = 0f;
+            _drive.GivenPower = 0f;
+            if (_lever.Now == 0f || _track == null || !_track.Moving(_side, out float speed, out float turning, out float offset)) return;
+            if (turn > 0f)
+            {
+                _drive.TurnSpeed = InsideSpeed(turn, Mathf.Clamp01(_lever.Expected * _side), speed, turning, offset, _track.Grip.Friction);
+                LogTurn(turn, speed, turning, offset);
+            }
+            else _drive.GivenPower = TurnPower.FromInside(this) * PassedOn(Mathf.Clamp01(-_lever.Now * _side), speed, -turning, _track.Grip.Friction);
+        }
+
+        // Once a second in a turn at speed.
+        private void LogTurn(float turn, float speed, float turning, float offset)
+        {
+            if (Mathf.Abs(speed) < 4f && turn < 0.5f || _turnsLogged >= 120 || Time.time < _turnLogged + 1f) return;
+            _turnLogged = Time.time;
+            _turnsLogged++;
+            SprocketScript outside = TurnPower.Opposite(this);
+            TracksPlugin.Log.LogInfo("Turn " + turn.ToString("p0") + " at " + (speed * 3.6f).ToString("n0") + " km/h: " + (turning * Mathf.Rad2Deg).ToString("n1") + " of " +
+                (WantedTurn(turn, speed, _track.Grip.Friction) * Mathf.Rad2Deg).ToString("n1") + " deg/s, inside track " + TrackSpeed.ToString("n1") + " (asked " + _drive.TurnSpeed.ToString("n1") + ") m/s, outside " +
+                (outside != null ? outside.TrackSpeed.ToString("n1") : "none") + " m/s with " + ((outside != null ? outside.Drive.GivenPower : 0f) / 1000f).ToString("n0") + " kW passed on, offset " + offset.ToString("n2") +
+                " m, friction " + _track.Grip.Friction.ToString("n2") + ", hull " + (PartScript.Body.RigidBody.PhysxRigidBody.mass * 100f).ToString("n0") + " kg" + (_clutch != null ? ", " + _clutch.State : ""));
+        }
+
+        // The speed the inside track needs for this turn (m/s). Speed is the tank's, turning how fast it already turns the asked way (rad/s), offset from its middle to the track.
+        // Slowly that is a standstill; faster, the turn stays gentle enough for the tracks not to slide sideways.
+        internal static float InsideSpeed(float turn, float expected, float speed, float turning, float offset, float friction)
+        {
+            speed = Mathf.Abs(speed);
+            float wanted = WantedTurn(turn, speed, friction), missing = WantedTurn(expected, speed, friction) - turning;
+            // The tracks drag sideways, so the tank turns less than they ask. The driver pulls harder until it comes round.
+            float slowest = KeepsRolling * speed * Mathf.InverseLerp(PivotSpeed, 2f * PivotSpeed, speed);
+            return Mathf.Max(slowest, speed - (wanted + TurnGain * missing) * offset);
+        }
+
+        // rad/s
+        private static float WantedTurn(float turn, float speed, float friction)
+        {
+            return turn * Mathf.Min(FastestTurn, TurnGrip * friction * 9.81f / Mathf.Max(0.1f, Mathf.Abs(speed)));
+        }
+
+        // How much of the inside track's power the outside one takes: none once the tank turns faster than asked, which would spin it.
+        internal static float PassedOn(float turn, float speed, float turning, float friction)
+        {
+            float wanted = WantedTurn(turn, speed, friction);
+            return Mathf.InverseLerp(1.15f * wanted, 0.95f * wanted, turning);
+        }
+
+        private void OnLateUpdate(in CraftUpdateFrameData frame)
+        {
+            if (_model == null && (_model = transform.Find(SprocketPart.SpinningName)) == null) return;
+            Spin();
+            if (LoadContext == CraftLoadContext.Designer) Data.RecoverWheels();
+            if (_track != null && LoadContext == CraftLoadContext.Designer && _track.Shoe != Data.Shoe)
+            {
+                _track.Remove();
+                _track = null;
+            }
+            if (_track == null)
+            {
+                if (Data.Wheels.Count == 0) return;
+                _track = new Track(this);
+            }
+            DrawTest.Working.Start();
+            _track.Update(_angle * Mathf.Deg2Rad);
+            DrawTest.Working.Stop();
+        }
+
+        private void Spin()
+        {
+            if (_drive == null) return;
+            // Turning about the craft's right moves the top forward, which is driving forward.
+            _angle = Mathf.Repeat(_angle + _side * _drive.AngularVelocity * Mathf.Rad2Deg * Time.deltaTime, 360f);
+            _model.localRotation = Quaternion.Euler(_angle, 0f, 0f);
+            if (!_turned && Mathf.Abs(Rpm) > 10f)
+            {
+                _turned = true;
+                TracksPlugin.Log.LogInfo("Sprocket #" + PartScript.Part.Id + " is turning: " + Rpm.ToString("n0") + " rpm, " + Torque.ToString("n0") + " N m");
+            }
+        }
+    }
+}
