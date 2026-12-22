@@ -59,3 +59,6 @@ The project finds the game in its default Steam folder. Use `-p:GameDir=...` for
 
 ## Models
 Models are finished files inside the DLL. `tools/pack_model.py <model.obj> <out.mesh>` converts an OBJ exported from Blender; its materials `Paint1_...`, `Paint2_...`, `Paint3_...` become the part's paint slots in that order.
+
+## Licence
+Copyright (c) 2026 Jakniphe. All rights reserved. You may download and play with the mod, and share crafts, screenshots and videos made with it. Re-uploading it, changing it, or using its code or models elsewhere needs permission: open an issue to ask. Full terms are in [LICENSE](LICENSE).
