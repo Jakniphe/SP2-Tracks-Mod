@@ -17,6 +17,9 @@ namespace Tracks
         private const float SlipRevs = 0.12f, EaseRevs = 0.1f;  // how far above the tracks the revs may go, and the last part of it where the driver lifts off
         private const float PivotSpeed = 3f, DriveSpeed = 5f;   // m/s: a pivot leaves the pull to one track
 
+        private const float SpinBelow = 2f, SpinUpTo = 3f;      // m/s of the tank, to start and to keep spinning on the spot
+        private const float Hands = 0.05f;          // of the throttle, below which the pilot gives none
+
         private const float LowRevs = 0.7f;         // compared with the engine's highest: up to here a turn may drive lower than first gear
 
         private readonly IPowertrain powertrain;
@@ -29,6 +32,39 @@ namespace Tracks
         public TrackClutch(IPowertrain powertrain) { this.powertrain = powertrain; }
 
         public string State { get; private set; } = "";
+
+        // The throttle the pilot gives, before turning adds any.
+        public float Pilot { get; set; } = float.NaN;
+        public bool HandsOff => Mathf.Abs(Pilot) < Hands;
+
+        // Set to spin on the spot, on every sprocket of this engine; and doing so.
+        public bool Neutral { get; private set; }
+        public bool Spinning { get; private set; }
+        public float SpinShare { get; private set; }
+
+        // The way the gearbox drives: 1 forward, -1 in reverse.
+        public float Way => gear < 0 ? -1f : 1f;
+
+        private void StepSpin()
+        {
+            bool neutral = sprockets.Count > 0, turning = false, grounded = false;
+            float speed = 0f, share = 0f;
+            foreach (SprocketScript s in sprockets)
+            {
+                if (s == null || s.Drive == null) continue;
+                neutral &= s.Data.Neutral;
+                turning |= s.Lever != 0f;
+                float? moving = s.TankSpeed;
+                grounded |= moving.HasValue;
+                speed = Mathf.Max(speed, moving ?? 0f);
+                share = Mathf.Max(share, s.SpinShare());
+            }
+            Neutral = neutral;
+            SpinShare = share;
+            Spinning = Spins(neutral && turning && grounded && HandsOff, Spinning, speed);
+        }
+
+        internal static bool Spins(bool asked, bool spinning, float speed) { return asked && speed < (spinning ? SpinUpTo : SpinBelow); }
 
         public void Add(SprocketScript sprocket) { if (!sprockets.Contains(sprocket)) sprockets.Add(sprocket); }
 
@@ -43,6 +79,7 @@ namespace Tracks
             float dt = Time.fixedDeltaTime;
             share = Next(share, clutch.clutchInput, gear, transmission.Gear, ref shifted, dt);
             gear = transmission.Gear;
+            StepSpin();
 
             float now = 0f, turn = 0f, brake = 0f, fastest = 0f;
             foreach (SprocketScript s in sprockets)
@@ -55,14 +92,14 @@ namespace Tracks
             }
             // A hop doesn't make the driver let go of the clutch.
             holds = now > holds ? now : Mathf.Lerp(now, holds, Mathf.Exp(-dt));
-            clutch.slipTorque = Torque(share, holds * (1f + Mathf.Clamp01(turn) * Mathf.InverseLerp(DriveSpeed, PivotSpeed, fastest)), transmission.currentGearRatio, powertrain.EnginePeakTorque);
+            clutch.slipTorque = Torque(share, holds * (1f + (Spinning ? 0f : Mathf.Clamp01(turn)) * Mathf.InverseLerp(DriveSpeed, PivotSpeed, fastest)), transmission.currentGearRatio, powertrain.EnginePeakTorque);
 
             if (engine == null && (engine = powertrain.Powertrain.engine) != null) engine.powerModifiers.Add(() => foot);
             if (engine == null || transmission.vehicleController == null) return;
             TrackGearbox.TryGet(transmission, out TrackGearbox.Shaft shaft);
             float tracks = gear != 0 ? shaft.Speed * 30f / Mathf.PI : 0f;
             shaft.Lower = Mathf.Abs(gear) == 1 ? Lower(turn * (1f - brake), tracks / shaft.Lower, powertrain.EngineMaxRpm) : 1f;
-            State = "gear " + gear + (shaft.Lower > 1.01f ? " / " + shaft.Lower.ToString("0.0") : "") + ", engine " + engine.OutputRPM.ToString("n0") + " rpm";
+            State = (Spinning ? "spinning, " : "") + "gear " + gear + (shaft.Lower > 1.01f ? " / " + shaft.Lower.ToString("0.0") : "") + ", engine " + engine.OutputRPM.ToString("n0") + " rpm";
             foot = gear == 0 ? 1f : Foot(transmission.vehicleController.input.InputSwappedThrottle, engine.OutputRPM, tracks, powertrain.EngineIdleRpm, powertrain.EngineMaxRpm);
         }
 

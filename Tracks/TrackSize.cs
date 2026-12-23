@@ -40,21 +40,21 @@ namespace Tracks
             {
                 Link = "steel_link", Sprocket = "steel_sprocket_", Shoe = 0.130f, Connector = 0.130f, OnePin = true, WheelSide = 0.025f, Thickness = 0.065f,
                 Width = 0.500f, Narrowest = 0.450f, LinkLine = 0.020f, SprocketLine = 0.035f, OuterLine = 0.135f, InnerShare = 0.4f, Tip = 0.017f,
-                RingEdge = 0.182f, InnerEnd = 0.262f, HubFace = 0.140f, FewestTeeth = 12, Hang = 0.8f
+                RingEdge = 0.182f, InnerEnd = 0.262f, HubFace = 0.137f, FewestTeeth = 12, Hang = 0.8f
             },
             // The line is between the guide and the tooth holes.
             [SprocketStyle.GermanLight] = new Shape
             {
                 Link = "german_light", Sprocket = "german_light_sprocket_", Shoe = 0.120f, Connector = 0.120f, OnePin = true, WheelSide = 0.020f, Thickness = 0.056f,
                 Width = 0.400f, Narrowest = 0.385f, LinkLine = 0.104f, SprocketLine = 0.085f, Tip = 0.013f,
-                RingEdge = 0.149f, InnerEnd = 0.212f, HubFace = 0.107f, FewestTeeth = 12, Hang = 0.85f
+                RingEdge = 0.149f, InnerEnd = 0.212f, HubFace = 0.097f, FewestTeeth = 12, Hang = 0.85f
             },
             // The line is inside the guides, so a wider track has more room between them.
             [SprocketStyle.GermanHeavy] = new Shape
             {
                 Link = "german_heavy", Sprocket = "german_heavy_sprocket_", Shoe = 0.150f, Connector = 0.150f, OnePin = true, WheelSide = 0.026f, Thickness = 0.100f,
                 Width = 0.660f, Narrowest = 0.650f, LinkLine = 0.065f, SprocketLine = 0.065f, Tip = 0.020f,
-                RingEdge = 0.180f, InnerEnd = 0.342f, HubFace = 0.136f, FewestTeeth = 12, Hang = 0.7f
+                RingEdge = 0.180f, InnerEnd = 0.342f, HubFace = 0.112f, FewestTeeth = 12, Hang = 0.7f
             }
         };
 
@@ -91,6 +91,8 @@ namespace Tracks
         }
 
         public static float UsualWidth(SprocketStyle style) { return shapes[style].Width; }
+        public static float NarrowestWidth(SprocketStyle style) { return shapes[style].Narrowest; }
+        public static int FewestTeeth(SprocketStyle style) { return shapes[style].FewestTeeth; }
 
         private TrackSize(SprocketStyle style, int teeth, float width, float scale)
         {

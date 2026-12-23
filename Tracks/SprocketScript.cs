@@ -17,6 +17,8 @@ namespace Tracks
         private const float FastestTurn = 1.0f;     // rad/s
         private const float TurnGrip = 0.52f;       // of the friction, for the pull to the outside in a turn; the tracks slide sideways at 0.65
         private const float TurnGain = 11f;
+        private const float SpinGain = 3f;
+        private const float ReverseSpeed = 0.15f;   // m/s of the track, up to which it may change direction
         private const float PivotSpeed = 2.5f;      // m/s, below which the inside track may stop
         private const float KeepsRolling = 0.25f;   // of the tank's speed, for the inside track above it: a stopped track has no power to pass on
 
@@ -127,6 +129,47 @@ namespace Tracks
             TracksPlugin.Log.LogInfo(message);
         }
 
+        // Spinning on the spot, this track runs forward (1) or backward (-1): the one on the inside of the turn against the other.
+        internal static float SpinWay(float lever, float side) { return lever * side > 0f ? -1f : 1f; }
+
+        // The fastest a track may run in a spin (m/s). The tank turns slower than its tracks ask, so they run faster until it comes round.
+        internal static float SpinSpeed(float lever, float turning, float offset)
+        {
+            float wanted = Mathf.Clamp01(Mathf.Abs(lever)) * FastestTurn;
+            return offset * Mathf.Clamp(wanted + SpinGain * (wanted - turning), 0f, 2f * wanted);
+        }
+
+        // How fast the tank turns the way the lever points, compared with what the lever asks.
+        internal float SpinShare()
+        {
+            if (_lever.Now == 0f || _track == null || !_track.Moving(_side, out float speed, out float turning, out _)) return 0f;
+            return turning * Mathf.Sign(speed) * _side * Mathf.Sign(_lever.Now) / (Mathf.Abs(_lever.Now) * FastestTurn);
+        }
+
+        // The tank's speed over the ground, m/s; none while this track is in the air.
+        internal float? TankSpeed => _track != null && _track.Moving(_side, out float speed, out _, out _) ? Mathf.Abs(speed) : (float?)null;
+
+        // Spins the tank on the spot. True while it has the track in hand, which includes stopping it to change direction.
+        private bool Spin(bool spinning)
+        {
+            bool reversed = spinning && SpinWay(_lever.Now, _side) * _clutch.Way < 0f;
+            if (reversed != _drive.Reversed)
+            {
+                if (Mathf.Abs(TrackSpeed) > ReverseSpeed)
+                {
+                    _drive.TurnTorque = Data.BrakeTorque;
+                    return true;
+                }
+                _drive.Reverse(reversed);
+            }
+            if (!spinning) return false;
+            _drive.TurnTorque = Data.BrakeTorque;
+            if (_track.Moving(_side, out float speed, out float turning, out float offset))
+                _drive.TurnSpeed = SpinSpeed(_lever.Now, turning * Mathf.Sign(speed) * _side * Mathf.Sign(_lever.Now), offset);
+            if (_lever.Now * _side > 0f) LogSpin(speed, offset);
+            return true;
+        }
+
         // Turning slows the track on the inside of the turn: the right one (side +1) for a right turn (turn above 0).
         private void Steer()
         {
@@ -135,6 +178,7 @@ namespace Tracks
             _drive.TurnTorque = turn > 0f ? Data.BrakeTorque : 0f;
             _drive.TurnSpeed = 0f;
             _drive.GivenPower = 0f;
+            if (Spin(_clutch != null && _clutch.Spinning && _track != null && _lever.Now != 0f)) return;
             if (_lever.Now == 0f || _track == null || !_track.Moving(_side, out float speed, out float turning, out float offset)) return;
             if (turn > 0f)
             {
@@ -142,6 +186,18 @@ namespace Tracks
                 LogTurn(turn, speed, turning, offset);
             }
             else _drive.GivenPower = TurnPower.FromInside(this) * PassedOn(Mathf.Clamp01(-_lever.Now * _side), speed, -turning, _track.Grip.Friction);
+        }
+
+        // Once a second while spinning on the spot.
+        private void LogSpin(float speed, float offset)
+        {
+            if (_turnsLogged >= 120 || Time.time < _turnLogged + 1f) return;
+            _turnLogged = Time.time;
+            _turnsLogged++;
+            SprocketScript outside = TurnPower.Opposite(this);
+            float asked = Mathf.Abs(_lever.Now) * FastestTurn * Mathf.Rad2Deg;
+            TracksPlugin.Log.LogInfo("Spin " + _lever.Now.ToString("p0") + ": " + (SpinShare() * asked).ToString("n1") + " of " + asked.ToString("n1") + " deg/s, inside track " + TrackSpeed.ToString("n1") + ", outside " +
+                (outside != null ? outside.TrackSpeed.ToString("n1") : "none") + " (at most " + _drive.TurnSpeed.ToString("n1") + ") m/s, tank " + speed.ToString("n1") + " m/s, offset " + offset.ToString("n2") + " m, " + _clutch.State);
         }
 
         // Once a second in a turn at speed.
@@ -184,7 +240,7 @@ namespace Tracks
         private void OnLateUpdate(in CraftUpdateFrameData frame)
         {
             if (_model == null && (_model = transform.Find(SprocketPart.SpinningName)) == null) return;
-            Spin();
+            TurnModel();
             if (LoadContext == CraftLoadContext.Designer) Data.RecoverWheels();
             if (_track != null && LoadContext == CraftLoadContext.Designer && _track.Shoe != Data.Shoe)
             {
@@ -201,7 +257,7 @@ namespace Tracks
             DrawTest.Working.Stop();
         }
 
-        private void Spin()
+        private void TurnModel()
         {
             if (_drive == null) return;
             // Turning about the craft's right moves the top forward, which is driving forward.

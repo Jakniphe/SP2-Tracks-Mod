@@ -23,15 +23,16 @@ namespace Tracks
         internal TrackPath.Sides Touch;
     }
 
-    public enum SprocketStyle
-    {
-        American,
-        Czechoslovak,
-        [Description("German Light")] GermanLight,
-        [Description("German Heavy")] GermanHeavy
-    }
+    // A sprocket with one of its tracks, as saved in the craft file.
+    public enum SprocketStyle { American, Czechoslovak, GermanLight, GermanHeavy }
 
-    public enum GuideCount { Double, Single }
+    public enum Country { American, German, Czechoslovak }
+
+    public enum GuideCount { [Description("Double Guides")] Double, [Description("Single Guide")] Single }
+
+    public enum TrackWeight { Light, Heavy }
+
+    public enum SteeringKind { Brake, Neutral }
 
     // The sprocket's settings and its track's wheels, saved in the craft file.
     [PartModifierDesignerHeader("Track Sprocket")]
@@ -39,22 +40,39 @@ namespace Tracks
     {
         private const float MinWidth = 0.385f, MaxWidth = 0.805f, MinScale = 0.5f, MaxScale = 1.5f;
         private const float MaxSlack = 0.4f;
+        private const int MinSteelTeeth = 12;
         private const float MinBrake = 5000f, MaxBrake = 150000f, BrakeStep = 5000f;
 
         [DesignerPropertySlider(MinBrake, MaxBrake, 30, Label = "Brake Torque", Order = 10, Tooltip = "The most the sprocket's brake can hold, with the Brake or Turn input all the way on.")]
         private float _brakeTorque = 40000f;
 
-        [DesignerPropertyToggleButton(Label = "Style", Order = 2, Header = "Style", Tooltip = "American: a Sherman-style sprocket with rubber links. Czechoslovak: steel links joined by one pin, with one guide in the middle and a slot near each end for the teeth. German Light: an open steel link with one guide, and a sprocket with thin paired spokes. German Heavy: a broad steel link with two guides, and a sprocket with a domed hub.")]
-        private SprocketStyle _style = SprocketStyle.American;
+        [DesignerPropertyToggleButton(Label = "Steering", Order = 9, Tooltip = "Brake: Turn alone swings the craft round one held track. Neutral: Turn alone drives the tracks against each other and spins the craft on the spot. With throttle both turn the same way. Neutral needs a gearbox, and the same setting on both sides.")]
+        private SteeringKind _steering = SteeringKind.Brake;
 
-        [DesignerPropertyToggleButton(Label = "Guides", Order = 3, Tooltip = "Double: the wheels run between two guides on each link. Single: one guide in the middle, for wheels in pairs with a gap between them.")]
+        [DesignerPropertyToggleButton(Label = "Style", Order = 2, Header = "Style", Tooltip = "The country the sprocket and its tracks look like. American: a closed plate with a wavy edge, for rubber links. German: eight open spokes and a domed hub, for steel links. Czechoslovak: a dished plate with round holes, for steel links with one guide in the middle.")]
+        private Country _country = Country.American;
+
+        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Double Guides: the wheels run between two guides on each link. Single Guide: one guide in the middle, for wheels in pairs with a gap between them.")]
         private GuideCount _guides = GuideCount.Double;
+
+        [DesignerPropertyToggleButton(Label = "Track", Order = 4, Tooltip = "Light: a narrow open link with one guide, as on early Panzers. Heavy: a broad link with two guides, as on the Panther and Tiger.")]
+        private TrackWeight _weight = TrackWeight.Light;
 
         [DesignerPropertySlider(TrackSize.MinTeeth, TrackSize.MaxTeeth, TrackSize.MaxTeeth - TrackSize.MinTeeth + 1, Label = "Teeth", Order = 5, Tooltip = "More teeth make a bigger sprocket. The links keep their size.")]
         private int _teeth = TrackSize.StandardTeeth;
 
-        [DesignerPropertySlider(MinWidth, MaxWidth, 43, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. On the American track the room for wheels between the guides stays the same; on the German Heavy track it grows.")]
+        // A style that takes fewer sizes has its own slider for the same setting.
+        [DesignerPropertySlider(MinSteelTeeth, TrackSize.MaxTeeth, TrackSize.MaxTeeth - MinSteelTeeth + 1, Label = "Teeth", Order = 5, Tooltip = "More teeth make a bigger sprocket. The links keep their size.")]
+        private int SteelTeeth { get => _teeth; set => _teeth = value; }
+
+        [DesignerPropertySlider(MinWidth, MaxWidth, 43, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The room for wheels between two guides stays the same.")]
         private float _width = TrackSize.StandardWidth;
+
+        [DesignerPropertySlider(0.45f, MaxWidth, 72, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket.")]
+        private float CzechoslovakWidth { get => _width; set => _width = value; }
+
+        [DesignerPropertySlider(0.65f, MaxWidth, 32, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The room for wheels between the guides grows with it.")]
+        private float HeavyWidth { get => _width; set => _width = value; }
 
         [DesignerPropertySlider(MinScale, MaxScale, 21, Label = "Scale", Order = 7, Tooltip = "Makes the links and the sprocket bigger or smaller as a whole.")]
         private float _scale = 1f;
@@ -76,9 +94,20 @@ namespace Tracks
         // Goes up with every change of the wheels.
         public int WheelsVersion { get; private set; }
 
-        public TrackSize Size => TrackSize.Get(_style, _teeth, _width, _scale);
+        private SprocketStyle Style
+        {
+            get => _country == Country.American ? SprocketStyle.American : _country == Country.Czechoslovak ? SprocketStyle.Czechoslovak :
+                _weight == TrackWeight.Heavy ? SprocketStyle.GermanHeavy : SprocketStyle.GermanLight;
+            set
+            {
+                _country = value == SprocketStyle.American ? Country.American : value == SprocketStyle.Czechoslovak ? Country.Czechoslovak : Country.German;
+                _weight = value == SprocketStyle.GermanHeavy ? TrackWeight.Heavy : TrackWeight.Light;
+            }
+        }
 
-        private bool OnePin => _style != SprocketStyle.American;
+        public TrackSize Size => TrackSize.Get(Style, _teeth, _width, _scale);
+
+        private bool OnePin => Style != SprocketStyle.American;
 
         // The link models, and the paint slot for each of their materials.
         internal string Connector => OnePin ? Size.LinkModel : "sherman_connector";
@@ -90,6 +119,8 @@ namespace Tracks
         public float Slack => _slack * _scale;
 
         public float BrakeTorque => _brakeTorque;
+
+        public bool Neutral => _steering == SteeringKind.Neutral;
 
         public SprocketScript Script { get; private set; }
 
@@ -108,7 +139,8 @@ namespace Tracks
         {
             XElement state = base.GenerateStateXml();
             state.SetAttributeValue("brakeTorque", _brakeTorque);
-            state.SetAttributeValue("style", _style);
+            state.SetAttributeValue("steering", _steering);
+            state.SetAttributeValue("style", Style);
             state.SetAttributeValue("guides", _guides);
             state.SetAttributeValue("teeth", _teeth);
             state.SetAttributeValue("width", _width);
@@ -126,10 +158,12 @@ namespace Tracks
             float saved = (float?)stateElement.Attribute("brakeTorque") ?? _brakeTorque;
             if (!float.IsNaN(saved)) _brakeTorque = Mathf.Clamp(saved, MinBrake, MaxBrake);
 
-            _style = Chosen(stateElement, "style", SprocketStyle.American);
+            _steering = Chosen(stateElement, "steering", SteeringKind.Brake);
+            Style = Chosen(stateElement, "style", SprocketStyle.American);
             _guides = Chosen(stateElement, "guides", GuideCount.Double);
             _teeth = Mathf.Clamp((int?)stateElement.Attribute("teeth") ?? TrackSize.StandardTeeth, TrackSize.MinTeeth, TrackSize.MaxTeeth);
-            _width = Restored(stateElement, "width", TrackSize.UsualWidth(_style), MinWidth, MaxWidth);
+            _width = Restored(stateElement, "width", TrackSize.UsualWidth(Style), MinWidth, MaxWidth);
+            KeepInRange();
             _scale = Restored(stateElement, "scale", 1f, MinScale, MaxScale);
             _slack = Restored(stateElement, "slack", 0f, 0f, MaxSlack);
             RecalculateMass(true);
@@ -163,8 +197,8 @@ namespace Tracks
         public override void OnGenericDesignerPropertyChanged(string propertyName, string value)
         {
             base.OnGenericDesignerPropertyChanged(propertyName, value);
-            if (propertyName == nameof(_style)) FitWidth();
-            else if (propertyName != nameof(_teeth) && propertyName != nameof(_width) && propertyName != nameof(_scale)) return;
+            if (propertyName == nameof(_country) || propertyName == nameof(_weight)) FitWidth();
+            else if (propertyName != nameof(_teeth) && propertyName != nameof(SteelTeeth) && propertyName != nameof(_width) && propertyName != nameof(CzechoslovakWidth) && propertyName != nameof(HeavyWidth) && propertyName != nameof(_scale)) return;
             if (Script == null) return;
             SprocketPart.Resize(Script.PartScript, Size);
             RecalculateMass(true);
@@ -177,10 +211,18 @@ namespace Tracks
             foreach (SprocketStyle style in Enum.GetValues(typeof(SprocketStyle)))
             {
                 if (Mathf.Abs(_width - TrackSize.UsualWidth(style)) > 0.0006f) continue;
-                _width = TrackSize.UsualWidth(_style);
+                _width = TrackSize.UsualWidth(Style);
                 break;
             }
+            KeepInRange();
             _refreshPanel = true;
+        }
+
+        // What the style can have at least.
+        private void KeepInRange()
+        {
+            _teeth = Mathf.Max(_teeth, TrackSize.FewestTeeth(Style));
+            _width = Mathf.Max(_width, TrackSize.NarrowestWidth(Style));
         }
 
         private bool _refreshPanel;
@@ -195,16 +237,28 @@ namespace Tracks
 
         public override Func<bool> GetGenericDesignerPropertyVisibilityCallback(IConfigurableProperty property)
         {
-            if (property.Member.Name == nameof(_guides)) return () => !OnePin;
-            return base.GetGenericDesignerPropertyVisibilityCallback(property);
+            switch (property.Member.Name)
+            {
+                case nameof(_guides): return () => _country == Country.American;
+                case nameof(_weight): return () => _country == Country.German;
+                case nameof(_teeth): return () => !OnePin;
+                case nameof(SteelTeeth): return () => OnePin;
+                case nameof(_width): return () => Style == SprocketStyle.American || Style == SprocketStyle.GermanLight;
+                case nameof(CzechoslovakWidth): return () => Style == SprocketStyle.Czechoslovak;
+                case nameof(HeavyWidth): return () => Style == SprocketStyle.GermanHeavy;
+                default: return base.GetGenericDesignerPropertyVisibilityCallback(property);
+            }
         }
 
         public override string GetGenericDesignerPropertySliderValueLabel(string propertyName, float sliderValue)
         {
             switch (propertyName)
             {
-                case nameof(_teeth): TrackSize shown = TrackSize.Get(_style, Mathf.RoundToInt(sliderValue), _width, _scale); return shown.Teeth + " (" + (shown.TipRadius * 200f).ToString("n0") + " cm)";
-                case nameof(_width): return (TrackSize.Get(_style, _teeth, sliderValue, _scale).HalfWidth * 200f).ToString("0.#") + " cm";
+                case nameof(_teeth):
+                case nameof(SteelTeeth): TrackSize shown = TrackSize.Get(Style, Mathf.RoundToInt(sliderValue), _width, _scale); return shown.Teeth + " (" + (shown.TipRadius * 200f).ToString("n0") + " cm)";
+                case nameof(_width):
+                case nameof(CzechoslovakWidth):
+                case nameof(HeavyWidth): return (TrackSize.Get(Style, _teeth, sliderValue, _scale).HalfWidth * 200f).ToString("0.#") + " cm";
                 case nameof(_brakeTorque): return (Mathf.Round(sliderValue / BrakeStep) * BrakeStep / 1000f).ToString("n0") + " kN·m";
                 case nameof(_slack): return sliderValue < 0.0005f ? "Tight" : (sliderValue * _scale * 100f).ToString("0.#") + " cm";
                 case nameof(_scale): return (sliderValue * 100f).ToString("n0") + "%";

@@ -23,7 +23,7 @@ namespace Tracks
         public const string EngineName = "PowertrainInput";
         internal const string ColliderName = "Collider";
 
-        public const float StandardMass = 129.7f;      // kg, as in the part type; other sizes add their difference
+        public const float StandardMass = 154.7f;      // kg, as in the part type; other sizes add their difference
 
         public const int MountPoint = 0, EnginePoint = 1;
 
@@ -32,7 +32,7 @@ namespace Tracks
         public static XElement PartTypeXml()
         {
             return XElement.Parse(
-                "<PartType id='" + PartTypeId + "' name='" + Name + "' mass='129.7' sharesRigidBody='true' damageDisconnect='true' " +
+                "<PartType id='" + PartTypeId + "' name='" + Name + "' mass='154.7' sharesRigidBody='true' damageDisconnect='true' " +
                 "defaultMaterials='6,4,4,6,4,4' combineMeshes='false' underwaterDragScalar='1' mirrorRotationOffset='0,180,0' " +
                 "explodeForce='120' disconnectForce='100' performanceCost='23.8'>" +
                 "<Modifiers>" +

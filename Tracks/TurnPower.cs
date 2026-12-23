@@ -18,15 +18,21 @@ namespace Tracks
         internal sealed class Engine
         {
             public IPowertrain Powertrain;
+            public TrackClutch Clutch;
             private float turn, easedAt;
 
             // The turn input as the engine's throttle follows it.
             public float Ease(float asked)
             {
-                turn = Mathf.Lerp(asked, turn, Mathf.Exp((easedAt - Time.time) / EaseTime));
-                if (turn < 0.01f) turn = 0f;
+                turn = Follow(turn, asked, Time.time - easedAt);
                 easedAt = Time.time;
                 return turn;
+            }
+
+            internal static float Follow(float turn, float asked, float dt)
+            {
+                turn = Mathf.Lerp(asked, turn, Mathf.Exp(-dt / EaseTime));
+                return turn < 0.01f && asked < 0.01f ? 0f : turn;
             }
 
             public readonly List<SprocketScript> Sprockets = new List<SprocketScript>();
@@ -75,6 +81,7 @@ namespace Tracks
             if (throttle == null) return;
             Engine engine = Engines.GetOrCreateValue(throttle);
             engine.Powertrain = powertrain;
+            engine.Clutch = Clutch(powertrain);
             if (!engine.Sprockets.Contains(sprocket)) engine.Sprockets.Add(sprocket);
         }
 
@@ -82,6 +89,7 @@ namespace Tracks
 
         public static float Throttle(InputControllerScript controller, Engine engine)
         {
+            engine.Clutch.Pilot = controller.Value;
             float turn = 0f, brake = 0f, fastest = 0f, forward = 0f;
             foreach (SprocketScript s in engine.Sprockets)
             {
@@ -93,9 +101,18 @@ namespace Tracks
             }
             turn = engine.Ease(turn);
             if (turn <= 0f) return controller.Value;
+            if (engine.Clutch.Neutral && engine.Clutch.HandsOff)
+                return engine.Clutch.Spinning ? Spin(turn, brake, engine.Clutch.SpinShare) : controller.Value;
             JTransmissionScript transmission = engine.Powertrain.PrimaryTransmission;
             bool automatic = transmission != null && transmission.Data.TransmissionType == JTransmissionData.JTransmissionType.Automatic;
             return Throttle(controller.Value, turn, brake, fastest, automatic, automatic && transmission.Gear < 0f && forward < -0.2f);
+        }
+
+        // The throttle for spinning on the spot. Share is how fast the tank turns, compared with what the pilot asks.
+        internal static float Spin(float turn, float brake, float share)
+        {
+            turn = Mathf.Clamp01(turn);
+            return Mathf.Lerp(0.5f, 1f, turn) * Mathf.InverseLerp(0f, 0.1f, turn) * (1f - Mathf.Clamp01(brake)) * Mathf.InverseLerp(1.2f, 0.7f, share);
         }
 
         // A throttle below zero is reverse with an automatic gearbox, and braking without one.

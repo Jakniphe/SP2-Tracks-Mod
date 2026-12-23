@@ -28,6 +28,18 @@ namespace Tracks
 
         public float PinRadius { get; set; } = 1f;
 
+        // A reversing gear at the hub: the drivetrain runs forward while the track runs backward.
+        public bool Reversed { get; private set; }
+
+        public void Reverse(bool reversed)
+        {
+            if (Reversed == reversed) return;
+            Reversed = reversed;
+            shaft = 0f;
+        }
+
+        private float Way => Reversed ? -1f : 1f;
+
         internal TrackGrip Grip { get; set; }
 
         // Before and after each step with a track: reads the ground, and puts the forces on the tank.
@@ -41,8 +53,8 @@ namespace Tracks
         public override float QueryAngularVelocity(float angularVelocity, float dt)
         {
             inputAngularVelocity = angularVelocity;
-            outputAngularVelocity = AngularVelocity;
-            return AngularVelocity;
+            outputAngularVelocity = Way * AngularVelocity;
+            return outputAngularVelocity;
         }
 
         public override float QueryInertia() { return inertia; }
@@ -58,7 +70,7 @@ namespace Tracks
 
             Stepped = true;
             BeforeStep?.Invoke();
-            shaft += (torque - shaft) * (1f - Mathf.Exp(-dt / ShaftGive));
+            shaft += (Way * torque - shaft) * (1f - Mathf.Exp(-dt / ShaftGive));
             torque = shaft;
             if (GivenPower > 0f) torque += Mathf.Sign(AngularVelocity) * Mathf.Min(GivenPower / Mathf.Max(1f, Mathf.Abs(AngularVelocity)), MostGiven);
             TakenPower = 0f;
@@ -73,8 +85,8 @@ namespace Tracks
             AngularVelocity = speed;
             AfterStep?.Invoke();
 
-            float load = shaft - (speed - before) * outputInertia / dt;
-            outputAngularVelocity = AngularVelocity;
+            float load = Way * (shaft - (speed - before) * outputInertia / dt);
+            outputAngularVelocity = Way * AngularVelocity;
             outputTorque = load;
             return -load;
         }
@@ -111,6 +123,7 @@ namespace Tracks
         {
             if (!base.VC_Disable(calledByParent)) return false;
             AngularVelocity = shaft = 0f;
+            Reversed = false;
             return true;
         }
     }
