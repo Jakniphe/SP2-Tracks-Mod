@@ -16,12 +16,12 @@ namespace Tracks
             return Mathf.Max(0f, Mathf.Min(Travel, Share * longest) - length + Mathf.Max(0f, deep));
         }
 
-        // N. Mass is what the wheel carries at rest (kg), closing how fast the hull comes down (m/s).
-        public static float Force(float squeeze, float closing, float mass, float dt)
+        // N. Mass is what the wheel carries at rest (kg), closing how fast the hull comes down (m/s), firmness as in TrackGrip.
+        public static float Force(float squeeze, float closing, float mass, float dt, float firmness = 1f)
         {
             if (squeeze <= 0f || mass <= 0f || dt <= 0f) return 0f;
-            float stiffness = Mathf.Min(Stiffness * mass * 9.81f, 0.15f * mass / (dt * dt));     // never too stiff for the length of the step
-            return Mathf.Clamp(squeeze * stiffness + closing * 2f * Damping * Mathf.Sqrt(stiffness * mass), 0f, Most * mass * 9.81f);
+            float stiffness = Mathf.Min(Stiffness * mass * 9.81f, 0.15f * mass * firmness / (dt * dt));     // never too stiff for the length of the step
+            return Mathf.Clamp(squeeze * stiffness + closing * 2f * Damping * Mathf.Sqrt(stiffness * mass * firmness), 0f, Most * mass * 9.81f);
         }
     }
 

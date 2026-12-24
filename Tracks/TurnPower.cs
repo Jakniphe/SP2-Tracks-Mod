@@ -102,7 +102,7 @@ namespace Tracks
             turn = engine.Ease(turn);
             if (turn <= 0f) return controller.Value;
             if (engine.Clutch.Neutral && engine.Clutch.HandsOff)
-                return engine.Clutch.Spinning ? Spin(turn, brake, engine.Clutch.SpinShare) : controller.Value;
+                return engine.Clutch.Spinning ? engine.Clutch.Changing ? 0f : Spin(turn, brake, engine.Clutch.SpinShare) : controller.Value;
             JTransmissionScript transmission = engine.Powertrain.PrimaryTransmission;
             bool automatic = transmission != null && transmission.Data.TransmissionType == JTransmissionData.JTransmissionType.Automatic;
             return Throttle(controller.Value, turn, brake, fastest, automatic, automatic && transmission.Gear < 0f && forward < -0.2f);

@@ -18,6 +18,7 @@ namespace Tracks
         private const float TurnGrip = 0.52f;       // of the friction, for the pull to the outside in a turn; the tracks slide sideways at 0.65
         private const float TurnGain = 11f;
         private const float SpinGain = 3f;
+        private const float SteerHold = 1.5f;       // of what the ground can turn the sprocket with
         private const float ReverseSpeed = 0.15f;   // m/s of the track, up to which it may change direction
         private const float PivotSpeed = 2.5f;      // m/s, below which the inside track may stop
         private const float KeepsRolling = 0.25f;   // of the tank's speed, for the inside track above it: a stopped track has no power to pass on
@@ -117,7 +118,7 @@ namespace Tracks
 
         private SprocketDrive NewDrive()
         {
-            return new SprocketDrive { name = "TrackSprocket-" + PartScript.Part.Id, inertia = Data.Size.SprocketInertia, PinRadius = Data.Size.PinRadius };
+            return new SprocketDrive { name = "TrackSprocket-" + PartScript.Part.Id, inertia = Data.Size.SprocketInertia + Data.TrackMass * Data.Size.PinRadius * Data.Size.PinRadius, PinRadius = Data.Size.PinRadius };
         }
 
         private void CheckEngine()
@@ -149,21 +150,31 @@ namespace Tracks
         // The tank's speed over the ground, m/s; none while this track is in the air.
         internal float? TankSpeed => _track != null && _track.Moving(_side, out float speed, out _, out _) ? Mathf.Abs(speed) : (float?)null;
 
+        // The steering has a brake of its own, strong enough to stop the track against the ground and the engine, however weak the craft's brakes are.
+        internal static float SteerTorque(float brake, float ground, float engine) { return Mathf.Max(brake, SteerHold * ground + Mathf.Abs(engine)); }
+
+        private float SteerBrake => SteerTorque(Data.BrakeTorque, _drive.Grip != null ? _drive.Grip.Most * _drive.PinRadius : 0f, _drive.inputTorque);
+
+        // The track still has to stop before it can run the way the spin needs.
+        internal bool ChangingWay { get; private set; }
+
         // Spins the tank on the spot. True while it has the track in hand, which includes stopping it to change direction.
         private bool Spin(bool spinning)
         {
+            ChangingWay = false;
             bool reversed = spinning && SpinWay(_lever.Now, _side) * _clutch.Way < 0f;
             if (reversed != _drive.Reversed)
             {
                 if (Mathf.Abs(TrackSpeed) > ReverseSpeed)
                 {
-                    _drive.TurnTorque = Data.BrakeTorque;
+                    ChangingWay = true;
+                    _drive.TurnTorque = SteerBrake;
                     return true;
                 }
                 _drive.Reverse(reversed);
             }
             if (!spinning) return false;
-            _drive.TurnTorque = Data.BrakeTorque;
+            _drive.TurnTorque = SteerBrake;
             if (_track.Moving(_side, out float speed, out float turning, out float offset))
                 _drive.TurnSpeed = SpinSpeed(_lever.Now, turning * Mathf.Sign(speed) * _side * Mathf.Sign(_lever.Now), offset);
             if (_lever.Now * _side > 0f) LogSpin(speed, offset);
@@ -175,7 +186,7 @@ namespace Tracks
         {
             _lever.Step(_turn.Value, Time.fixedDeltaTime);
             float turn = Mathf.Clamp01(_lever.Now * _side);
-            _drive.TurnTorque = turn > 0f ? Data.BrakeTorque : 0f;
+            _drive.TurnTorque = turn > 0f ? SteerBrake : 0f;
             _drive.TurnSpeed = 0f;
             _drive.GivenPower = 0f;
             if (Spin(_clutch != null && _clutch.Spinning && _track != null && _lever.Now != 0f)) return;

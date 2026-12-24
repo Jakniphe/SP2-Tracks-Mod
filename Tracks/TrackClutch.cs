@@ -41,19 +41,21 @@ namespace Tracks
         public bool Neutral { get; private set; }
         public bool Spinning { get; private set; }
         public float SpinShare { get; private set; }
+        public bool Changing { get; private set; }     // a track still has to stop before the spin
 
         // The way the gearbox drives: 1 forward, -1 in reverse.
         public float Way => gear < 0 ? -1f : 1f;
 
         private void StepSpin()
         {
-            bool neutral = sprockets.Count > 0, turning = false, grounded = false;
+            bool neutral = sprockets.Count > 0, turning = false, grounded = false, changing = false;
             float speed = 0f, share = 0f;
             foreach (SprocketScript s in sprockets)
             {
                 if (s == null || s.Drive == null) continue;
                 neutral &= s.Data.Neutral;
                 turning |= s.Lever != 0f;
+                changing |= s.ChangingWay;
                 float? moving = s.TankSpeed;
                 grounded |= moving.HasValue;
                 speed = Mathf.Max(speed, moving ?? 0f);
@@ -61,6 +63,7 @@ namespace Tracks
             }
             Neutral = neutral;
             SpinShare = share;
+            Changing = changing;
             Spinning = Spins(neutral && turning && grounded && HandsOff, Spinning, speed);
         }
 

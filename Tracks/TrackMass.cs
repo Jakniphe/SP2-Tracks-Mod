@@ -1,0 +1,50 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Tracks
+{
+    // What a track weighs: the volume of its links times what they are made of, for as many links as go round.
+    internal static class TrackMass
+    {
+        private const float ManganeseSteel = 7870f, Rubber = 1150f;     // kg/m3
+
+        // kg, and where the middle of that weight is, in the sprocket's own plane (x forward, y up). None without wheels to run round.
+        public static float Weigh(TrackSize size, string shoe, string connector, IList<TrackPath.Wheel> wheels, float slack, float up, out Vector2 middle)
+        {
+            middle = Vector2.zero;
+            TrackPath path = new TrackPath { Up = up, Link = (size.Shoe + size.Connector) / 2f };
+            if (!path.Outline(wheels)) return 0f;
+            path.Build(slack, size.SharpestHang, 0f, size.ToothStep, size.Shoe, size.Connector);
+            int repeats = path.BestCount(size.Shoe, size.Connector);
+            path.Lay(repeats, size.Shoe, size.Connector);
+            float first = Link(size, shoe), second = Link(size, connector);
+            for (int i = 0; i < repeats * 2; i++) middle += (path.Pins[i] + path.Pins[i + 1]) / 2f * (i % 2 == 0 ? first : second);
+            float mass = repeats * (first + second);
+            middle = mass > 0f ? middle / mass : Vector2.zero;
+            return mass;
+        }
+
+        // kg. The last paint slot is the pins, except on connectors with only one. They fill holes that the castings are modelled without, so they add nothing.
+        public static float Link(TrackSize size, string name)
+        {
+            if (size.LinkMasses.TryGetValue(name, out float mass)) return mass;
+            Mesh model = Assets.Model(name);
+            Vector3[] points = size.SizeLink(model.vertices);
+            int slots = model.subMeshCount;
+            for (int i = 0; i < Mathf.Max(1, slots - 1); i++) mass += (float)Volume(points, model.GetTriangles(i)) * (i == 1 ? Rubber : ManganeseSteel);
+            return size.LinkMasses[name] = mass;
+        }
+
+        // m3, measured across the track. Pads and guides are open where they stand on the plate; those level faces don't count this way.
+        internal static double Volume(Vector3[] p, int[] triangles)
+        {
+            double volume = 0;
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                Vector3 a = p[triangles[i]], b = p[triangles[i + 1]], c = p[triangles[i + 2]];
+                volume += ((double)a.x + b.x + c.x) / 6.0 * (((double)b.y - a.y) * ((double)c.z - a.z) - ((double)b.z - a.z) * ((double)c.y - a.y));
+            }
+            return volume;
+        }
+    }
+}

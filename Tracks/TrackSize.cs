@@ -5,23 +5,27 @@ using UnityEngine;
 namespace Tracks
 {
     // The measurements of a sprocket and its track for one style, tooth count, width and scale, in metres.
-    // Width moves everything outside one or two lines on each side outwards; then scale enlarges the whole.
+    // Width stretches the link's blocks and the gaps between them, not its guides and tooth holes; then scale enlarges the whole.
     // The path is laid in pairs of elements: a shoe and a connector, or two links where one pin joins them.
     public sealed class TrackSize
     {
-        public const int MinTeeth = 10, MaxTeeth = 20, StandardTeeth = 13;
+        public const int MinTeeth = 10, FewestRollers = 5, FewestLong = 8, MaxTeeth = 20, StandardTeeth = 13;
         public const float StandardWidth = 0.405f;
 
         // A style's link and sprocket as modelled.
         private sealed class Shape
         {
-            public string Link, Sprocket;              // models
+            public string Link, Second, Sprocket;      // models; Second is every second link, where the knuckles of one fit between those of the other
             public float Shoe, Connector;              // pin spacings
             public bool OnePin;                        // each half of a pair is a whole link with a tooth of its own, and it has a front
             public float WheelSide, Thickness;         // pin line to the face the wheels run on, and from there to the ground face
             public float Width, Narrowest;
-            public float LinkLine, SprocketLine, OuterLine, InnerShare;    // where the width is added, from the middle, and the inner lines' share of it
-            public float Tip;                          // tooth tips above the pin line at the tooth
+            public float Usual;                        // the width a new track gets, where it isn't the model's
+            public bool HasFront;                      // for a link and its connector: the ground side points one way
+            public float[] Grow;                       // where the link takes the extra width, from the middle: from, to and share of each stretch. The rest keeps its size.
+            public float Tooth;                        // the tooth holes, which the toothed rings follow
+            public float SprocketLine, OuterLine, InnerShare;    // where the wheel widens, from the middle, and the inner line's share of it
+            public float Tip;                          // tooth tips, or the rims of a wheel with rollers, above the pin line at the tooth
             public float RingEdge, InnerEnd, HubFace;
             public int FewestTeeth;                    // fewer would bend the hinges too far
             public float Hang;                         // 1/m
@@ -31,30 +35,103 @@ namespace Tracks
         {
             [SprocketStyle.American] = new Shape
             {
-                Link = "sherman_shoe", Sprocket = "sherman_sprocket_", Shoe = 0.084f, Connector = 0.080f, WheelSide = 0.025f, Thickness = 0.070f,
-                Width = StandardWidth, Narrowest = 0f, LinkLine = 0.155f, SprocketLine = 0.124f, Tip = 0.0232f,
+                Link = "sherman_shoe", Sprocket = "sherman_sprocket_", Shoe = 0.084f, Connector = 0.063f, WheelSide = 0.020f, Thickness = 0.058f,
+                Width = StandardWidth, Narrowest = 0.385f, Tooth = 0.19f, Grow = new[] { 0.03f, 0.096f, 0.3f, 0.1225f, 0.15f, 0.7f }, SprocketLine = 0.124f, Tip = 0.0232f,
+                RingEdge = 0.1975f, InnerEnd = 0.2115f, HubFace = 0.128f, FewestTeeth = MinTeeth, Hang = 4f
+            },
+            // The two plates of a link take all the extra width, the bends of their ridges included.
+            [SprocketStyle.AmericanE8] = new Shape
+            {
+                Link = "sherman_e8", Second = "sherman_e8_connector", Sprocket = "sherman_sprocket_", Shoe = 0.084f, Connector = 0.063f, HasFront = true, WheelSide = 0.020f, Thickness = 0.058f,
+                Width = StandardWidth, Narrowest = 0.385f, Usual = 0.585f, Tooth = 0.19f, Grow = new[] { 0.03f, 0.15f, 1f }, SprocketLine = 0.124f, Tip = 0.0232f,
                 RingEdge = 0.1975f, InnerEnd = 0.2115f, HubFace = 0.128f, FewestTeeth = MinTeeth, Hang = 4f
             },
             // The inner line is between the guide and the holes beside it. The outer line is inside the tooth slots, so the slots and the toothed rings move together.
             [SprocketStyle.Czechoslovak] = new Shape
             {
                 Link = "steel_link", Sprocket = "steel_sprocket_", Shoe = 0.130f, Connector = 0.130f, OnePin = true, WheelSide = 0.025f, Thickness = 0.065f,
-                Width = 0.500f, Narrowest = 0.450f, LinkLine = 0.020f, SprocketLine = 0.035f, OuterLine = 0.135f, InnerShare = 0.4f, Tip = 0.017f,
+                Width = 0.500f, Narrowest = 0.450f, Tooth = 0.165f, Grow = new[] { 0.0199f, 0.0201f, 0.4f, 0.1349f, 0.1351f, 0.6f }, SprocketLine = 0.035f, OuterLine = 0.135f, InnerShare = 0.4f, Tip = 0.027f,
                 RingEdge = 0.182f, InnerEnd = 0.262f, HubFace = 0.137f, FewestTeeth = 12, Hang = 0.8f
             },
-            // The line is between the guide and the tooth holes.
+            // Each of the five blocks takes the same.
             [SprocketStyle.GermanLight] = new Shape
             {
                 Link = "german_light", Sprocket = "german_light_sprocket_", Shoe = 0.120f, Connector = 0.120f, OnePin = true, WheelSide = 0.020f, Thickness = 0.056f,
-                Width = 0.400f, Narrowest = 0.385f, LinkLine = 0.104f, SprocketLine = 0.085f, Tip = 0.013f,
+                Width = 0.400f, Narrowest = 0.385f, Tooth = 0.132f, Grow = new[] { 0.01f, 0.031f, 1f, 0.0505f, 0.111f, 2f, 0.151f, 0.199f, 2f }, SprocketLine = 0.085f, Tip = 0.024f,
                 RingEdge = 0.149f, InnerEnd = 0.212f, HubFace = 0.097f, FewestTeeth = 12, Hang = 0.85f
             },
-            // The line is inside the guides, so a wider track has more room between them.
+            // Each of the six blocks takes the same.
             [SprocketStyle.GermanHeavy] = new Shape
             {
                 Link = "german_heavy", Sprocket = "german_heavy_sprocket_", Shoe = 0.150f, Connector = 0.150f, OnePin = true, WheelSide = 0.026f, Thickness = 0.100f,
-                Width = 0.660f, Narrowest = 0.650f, LinkLine = 0.065f, SprocketLine = 0.065f, Tip = 0.020f,
+                Width = 0.660f, Narrowest = 0.650f, Tooth = 0.161f, Grow = new[] { 0.011f, 0.073f, 1f, 0.0985f, 0.1125f, 1f, 0.181f, 0.262f, 1f }, SprocketLine = 0.065f, Tip = 0.036f,
                 RingEdge = 0.180f, InnerEnd = 0.342f, HubFace = 0.112f, FewestTeeth = 12, Hang = 0.7f
+            },
+            // The bar's bends spread with the middle knuckle.
+            [SprocketStyle.FrenchLight] = new Shape
+            {
+                Link = "french_light", Sprocket = "french_light_sprocket_", Shoe = 0.105f, Connector = 0.105f, OnePin = true, WheelSide = 0.0145f, Thickness = 0.0485f,
+                Width = 0.360f, Narrowest = 0.350f, Tooth = 0.108f, Grow = new[] { 0.01f, 0.094f, 0.55f, 0.122f, 0.167f, 0.45f }, SprocketLine = 0.060f, Tip = 0.023f,
+                RingEdge = 0.116f, InnerEnd = 0.192f, HubFace = 0.085f, FewestTeeth = 12, Hang = 0.95f
+            },
+            [SprocketStyle.FrenchHeavy] = new Shape
+            {
+                Link = "french_heavy", Sprocket = "french_heavy_sprocket_", Shoe = 0.150f, Connector = 0.150f, OnePin = true, WheelSide = 0.020f, Thickness = 0.067f,
+                Width = 0.410f, Narrowest = 0.350f, Tooth = 0.122f, Grow = new[] { 0.002f, 0.079f, 0.6f, 0.1412f, 0.1435f, 0.4f }, SprocketLine = 0.030f, Tip = 0.0165f,
+                RingEdge = 0.133f, InnerEnd = 0.212f, HubFace = 0.096f, FewestTeeth = 12, Hang = 0.7f
+            },
+            [SprocketStyle.FrenchPostwar] = new Shape
+            {
+                Link = "french_postwar", Sprocket = "french_postwar_sprocket_", Shoe = 0.145f, Connector = 0.145f, OnePin = true, WheelSide = 0.019f, Thickness = 0.063f,
+                Width = 0.400f, Narrowest = 0.350f, Tooth = 0.148f, Grow = new[] { 0.002f, 0.0945f, 0.6f, 0.1645f, 0.198f, 0.4f }, SprocketLine = 0.030f, Tip = 0.028f,
+                RingEdge = 0.1575f, InnerEnd = 0.212f, HubFace = 0.120f, FewestTeeth = 12, Hang = 0.7f
+            },
+            // The wheel has rollers, which push the guides. All knuckles grow alike.
+            [SprocketStyle.RussianLight] = new Shape
+            {
+                Link = "russian_light", Second = "russian_light_second", Sprocket = "russian_light_sprocket_", Shoe = 0.255f, Connector = 0.255f, OnePin = true, WheelSide = 0.0145f, Thickness = 0.029f,
+                Width = 0.260f, Narrowest = 0.240f, Tooth = 0.07f, Grow = new[] { 0.0105f, 0.13f, 1f }, SprocketLine = 0.004f, Tip = -0.0165f,
+                RingEdge = 0.084f, InnerEnd = 0.142f, HubFace = 0.018f, FewestTeeth = FewestRollers, Hang = 1.4f
+            },
+            [SprocketStyle.RussianNotched] = new Shape
+            {
+                Link = "russian_light_teeth", Second = "russian_light_teeth_second", Sprocket = "russian_light_teeth_sprocket_", Shoe = 0.172f, Connector = 0.172f, OnePin = true, WheelSide = 0.014f, Thickness = 0.028f,
+                Width = 0.372f, Narrowest = 0.350f, Tooth = 0.16f, Grow = new[] { 0.0105f, 0.0245f, 1f, 0.0305f, 0.121f, 4f, 0.1296f, 0.1299f, 2f }, SprocketLine = 0.040f, Tip = 0.021f,
+                RingEdge = 0.171f, InnerEnd = 0.198f, HubFace = 0.100f, FewestTeeth = MinTeeth, Hang = 2f
+            },
+            // Ridges slant across these links, so one stretch reaches from the guide to the tooth holes.
+            [SprocketStyle.RussianMedium] = new Shape
+            {
+                Link = "russian_medium", Second = "russian_medium_second", Sprocket = "russian_medium_sprocket_", Shoe = 0.172f, Connector = 0.172f, OnePin = true, WheelSide = 0.014f, Thickness = 0.040f,
+                Width = 0.500f, Narrowest = 0.450f, Tooth = 0.16f, Grow = new[] { 0.0115f, 0.134f, 0.6f, 0.1812f, 0.1868f, 0.4f }, SprocketLine = 0.040f, Tip = 0.0255f,
+                RingEdge = 0.171f, InnerEnd = 0.262f, HubFace = 0.100f, FewestTeeth = MinTeeth, Hang = 2f
+            },
+            [SprocketStyle.RussianHeavy] = new Shape
+            {
+                Link = "russian_heavy", Sprocket = "russian_heavy_sprocket_", Shoe = 0.160f, Connector = 0.160f, OnePin = true, WheelSide = 0.022f, Thickness = 0.066f,
+                Width = 0.650f, Narrowest = 0.650f, Tooth = 0.2f, Grow = new[] { 0.002f, 0.017f, 1f, 0.08f, 0.106f, 0.7f, 0.135f, 0.172f, 0.8f, 0.2225f, 0.232f, 1f }, SprocketLine = 0.040f, Tip = 0.042f,
+                RingEdge = 0.213f, InnerEnd = 0.337f, HubFace = 0.130f, FewestTeeth = MinTeeth, Hang = 1.8f
+            },
+            // One line runs through each of the openings between the ribs and takes half the width, so the ribs stay evenly spaced.
+            [SprocketStyle.British] = new Shape
+            {
+                Link = "british_ribbed", Sprocket = "british_ribbed_sprocket_", Shoe = 0.122f, Connector = 0.122f, OnePin = true, WheelSide = 0.0175f, Thickness = 0.0605f,
+                Width = 0.440f, Narrowest = 0.420f, Tooth = 0.114f, Grow = new[] { 0.0379f, 0.0381f, 0.5f, 0.0984f, 0.0986f, 0.5f }, SprocketLine = 0.055f, Tip = 0.025f,
+                RingEdge = 0.1265f, InnerEnd = 0.232f, HubFace = 0.066f, FewestTeeth = MinTeeth, Hang = 2.5f
+            },
+            // Each knuckle grows with its size; the wings keep theirs.
+            [SprocketStyle.BritishInfantry] = new Shape
+            {
+                Link = "british_infantry", Sprocket = "british_infantry_sprocket_", Shoe = 0.211f, Connector = 0.211f, OnePin = true, WheelSide = 0.021f, Thickness = 0.085f,
+                Width = 0.560f, Narrowest = 0.540f, Tooth = 0.132f, Grow = new[] { 0.019f, 0.0295f, 1f, 0.033f, 0.1055f, 4f, 0.1585f, 0.167f, 0.5f, 0.1705f, 0.182f, 1.9f }, SprocketLine = 0.070f, Tip = 0.029f,
+                RingEdge = 0.1445f, InnerEnd = 0.292f, HubFace = 0.080f, FewestTeeth = FewestLong, Hang = 1.6f
+            },
+            // The hinge bars and the plate's ends beside the rails grow; the rails and their bolts keep their size.
+            [SprocketStyle.BritishWwi] = new Shape
+            {
+                Link = "british_wwi", Sprocket = "british_wwi_sprocket_", Shoe = 0.190f, Connector = 0.190f, OnePin = true, WheelSide = 0.026f, Thickness = 0.088f,
+                Width = 0.520f, Narrowest = 0.460f, Tooth = 0.085f, Grow = new[] { 0.02f, 0.07f, 1f, 0.19f, 0.255f, 1f }, SprocketLine = 0.020f, Tip = 0.034f,
+                RingEdge = 0.0975f, InnerEnd = 0.272f, HubFace = 0.033f, FewestTeeth = FewestLong, Hang = 0.7f
             }
         };
 
@@ -75,8 +152,9 @@ namespace Tracks
         public readonly float MountX, EngineX;         // the inner end, bolt heads included, and the hub's inner face, reached through the open drum
 
         private readonly Shape shape;
-        private readonly float side, inner;            // what the width adds on each side, and how much of it between the inner and outer lines
+        private readonly float side, inner, rings;     // what the width adds on each side, how much of it between the wheel's two lines, and how much at the toothed rings
         private float mass, inertia;
+        internal readonly Dictionary<string, float> LinkMasses = new Dictionary<string, float>();     // kg, by model
 
         private static readonly Dictionary<(SprocketStyle, int, float, float), TrackSize> sizes = new Dictionary<(SprocketStyle, int, float, float), TrackSize>();
 
@@ -90,7 +168,7 @@ namespace Tracks
             return size;
         }
 
-        public static float UsualWidth(SprocketStyle style) { return shapes[style].Width; }
+        public static float UsualWidth(SprocketStyle style) { return shapes[style].Usual > 0f ? shapes[style].Usual : shapes[style].Width; }
         public static float NarrowestWidth(SprocketStyle style) { return shapes[style].Narrowest; }
         public static int FewestTeeth(SprocketStyle style) { return shapes[style].FewestTeeth; }
 
@@ -98,12 +176,13 @@ namespace Tracks
         {
             Style = style;
             shape = shapes[style];
-            TwoWay = !shape.OnePin;
+            TwoWay = !shape.OnePin && !shape.HasFront;
             Teeth = teeth;
             Width = width;
             Scale = scale;
             side = (width - shape.Width) / 2f;
             inner = side * shape.InnerShare;
+            rings = Grown(shape.Tooth);
             float perPair = shape.OnePin ? 2f : 1f;
             float pins = PinCircle(shape.Shoe, shape.Connector, teeth / perPair);
             Shoe = shape.Shoe * scale;
@@ -115,9 +194,9 @@ namespace Tracks
             ToothStep = 2f * Mathf.PI / teeth * perPair;
             PinRadius = pins * scale;
             TipRadius = ((shape.OnePin ? Mathf.Sqrt(pins * pins - shape.Shoe * shape.Shoe / 4f) : pins) + shape.Tip) * scale;
-            RingHalfWidth = (shape.RingEdge + side) * scale;
+            RingHalfWidth = (shape.RingEdge + rings) * scale;
             MountX = -(shape.InnerEnd + side) * scale;
-            EngineX = (shape.HubFace + side) * scale;
+            EngineX = (shape.HubFace + rings) * scale;
         }
 
         // The circle this many pairs of elements go round exactly.
@@ -134,22 +213,75 @@ namespace Tracks
         }
 
         public string SprocketModel => shape.Sprocket + Teeth;
+        public string SecondLinkModel => shape.Second ?? shape.Link;
         public string LinkModel => shape.Link;
+        public bool RubberPads => HasPads(Style);
+        public static bool HasPads(SprocketStyle style) { return style == SprocketStyle.American || style == SprocketStyle.FrenchPostwar; }
+        public float LinkLength => shape.OnePin ? Shoe : Shoe + Connector;
 
-        public Vector3[] SizeSprocket(Vector3[] points) { return Size(points, shape.SprocketLine, shape.OuterLine); }
-        public Vector3[] SizeLink(Vector3[] points) { return Size(points, shape.LinkLine, shape.OuterLine); }
-
-        private Vector3[] Size(Vector3[] points, float line, float outer)
+        // The toothed rings stay on the link's tooth holes; the drum reaches on to the track's edge.
+        public Vector3[] SizeSprocket(Vector3[] points)
         {
             Vector3[] sized = new Vector3[points.Length];
             for (int i = 0; i < points.Length; i++)
             {
                 Vector3 p = points[i];
                 float away = Mathf.Abs(p.x);
-                if (away > line) p.x += Mathf.Sign(p.x) * (away > outer ? side : inner);
+                if (p.x < -shape.RingEdge - 0.005f) p.x -= side;
+                else if (away > shape.SprocketLine) p.x += Mathf.Sign(p.x) * (away > shape.OuterLine ? rings : inner);
                 sized[i] = p * Scale;
             }
             return sized;
+        }
+
+        public Vector3[] SizeLink(Vector3[] points)
+        {
+            Vector3[] sized = new Vector3[points.Length];
+            for (int i = 0; i < points.Length; i++) sized[i] = Placed(points[i]) * Scale;
+            return sized;
+        }
+
+        // Which way the faces of a sized link look: a sloping face that gets longer turns.
+        public Vector3[] SizeLinkNormals(Vector3[] points, Vector3[] normals, int[] triangles)
+        {
+            float[] from = new float[points.Length], to = new float[points.Length];
+            for (int i = 0; i < points.Length; i++) from[i] = to[i] = points[i].x;
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                float a = points[triangles[i]].x, b = points[triangles[i + 1]].x, c = points[triangles[i + 2]].x;
+                float low = Mathf.Min(a, Mathf.Min(b, c)), high = Mathf.Max(a, Mathf.Max(b, c));
+                for (int k = i; k < i + 3; k++)
+                {
+                    from[triangles[k]] = Mathf.Min(from[triangles[k]], low);
+                    to[triangles[k]] = Mathf.Max(to[triangles[k]], high);
+                }
+            }
+            Vector3[] turned = new Vector3[normals.Length];
+            for (int i = 0; i < normals.Length; i++)
+            {
+                Vector3 n = normals[i];
+                float length = to[i] - from[i];
+                if (length > 1e-5f && Mathf.Abs(n.x) < 0.999f) n.x *= length / (length + Moved(to[i]) - Moved(from[i]));
+                turned[i] = n.normalized;
+            }
+            return turned;
+        }
+
+        private Vector3 Placed(Vector3 p) { return new Vector3(p.x + Moved(p.x), p.y, p.z); }
+
+        private float Moved(float x) { return x < 0f ? -Grown(-x) : Grown(x); }
+
+        // How far the width moves a part of the link that is this far from the middle. A narrower link loses it where there is most room.
+        private float Grown(float away)
+        {
+            float share = 0f, all = 0f;
+            for (int i = 0; i < shape.Grow.Length; i += 3)
+            {
+                float length = shape.Grow[i + 1] - shape.Grow[i], part = side < 0f ? length : shape.Grow[i + 2];
+                share += part * Mathf.Clamp01((away - shape.Grow[i]) / length);
+                all += part;
+            }
+            return side * share / all;
         }
 
         // kg, and kg m2 about the axle.

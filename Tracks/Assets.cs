@@ -8,11 +8,12 @@ using UnityEngine.Rendering;
 
 namespace Tracks
 {
-    // Models and pictures embedded in the DLL, each loaded once and kept.
+    // Models, pictures and sounds embedded in the DLL, each loaded once and kept.
     internal static class Assets
     {
         private static readonly Dictionary<string, Mesh> meshes = new Dictionary<string, Mesh>();
         private static readonly Dictionary<string, Texture2D> pictures = new Dictionary<string, Texture2D>();
+        private static readonly Dictionary<string, AudioClip> sounds = new Dictionary<string, AudioClip>();
 
         // Layout: see tools/pack_model.py. One submesh per paint slot.
         public static Mesh Model(string name)
@@ -64,6 +65,33 @@ namespace Tracks
             }
             pictures[name] = picture;
             return picture;
+        }
+
+        public static AudioClip Sound(string name)
+        {
+            if (sounds.TryGetValue(name, out AudioClip sound) && sound != null) return sound;
+            float[] samples = Samples(name, out int rate);
+            sound = AudioClip.Create(name, samples.Length, 1, rate, false);
+            sound.hideFlags = HideFlags.HideAndDontSave;
+            sound.SetData(samples, 0);
+            sounds[name] = sound;
+            return sound;
+        }
+
+        // A plain WAV file: one channel, 16 bits, with a 44 byte header.
+        internal static float[] Samples(string name, out int rate)
+        {
+            using (Stream file = Open(name + ".wav"))
+            using (BinaryReader r = new BinaryReader(file))
+            {
+                byte[] head = r.ReadBytes(44);
+                rate = BitConverter.ToInt32(head, 24);
+                if (BitConverter.ToInt16(head, 22) != 1 || BitConverter.ToInt16(head, 34) != 16) throw new InvalidDataException(name + ".wav has the wrong format");
+                byte[] bytes = r.ReadBytes(BitConverter.ToInt32(head, 40));
+                float[] samples = new float[bytes.Length / 2];
+                for (int i = 0; i < samples.Length; i++) samples[i] = BitConverter.ToInt16(bytes, i * 2) / 32768f;
+                return samples;
+            }
         }
 
         private static Stream Open(string file)

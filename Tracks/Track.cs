@@ -9,7 +9,7 @@ using UnityEngine.Rendering;
 namespace Tracks
 {
     // One sprocket's track: finds its wheels, lays the path round them and puts a shoe or connector between every two pins.
-    // Links are pictures only: no colliders, no weight.
+    // Links are pictures only: no colliders. The sprocket carries their weight.
     internal sealed class Track
     {
         private const float SettleTime = 1.5f;                    // seconds
@@ -51,8 +51,14 @@ namespace Tracks
         private float usualLength = float.NaN;                    // of the tight track, over the last moments
         private bool raised, reported;
         private readonly MotionLog motion;
+        private readonly TrackSway sway = new TrackSway();
+        private readonly TrackSound sound;                        // in flight
+        private float drawnPull, swayLog;
+        private int swayLogged;
+        private Vector3? lastSpeed;                               // of the hull at the sprocket
 
         public readonly TrackGrip Grip = new TrackGrip();
+        private bool firmnessLogged;
         public readonly string Shoe;                              // the model
 
         public Track(SprocketScript sprocket)
@@ -73,6 +79,7 @@ namespace Tracks
             nearLinks = new TrackSkin(root, "Links", shoes.Piece, connectors.Piece);
             farLinks = new TrackSkin(root, "Far links", farShoe, farConnector);
             SprocketPart.CoverWithTrack(sprocket.transform, size);
+            sound = TrackSound.Create(root, size.RubberPads);
             wheel = new SprocketDetail(sprocket.PartScript, sprocket.transform.Find(SprocketPart.SpinningName), size);
         }
 
@@ -140,12 +147,17 @@ namespace Tracks
                 circles.Add(new TrackPath.Wheel { Centre = centre, Radius = runner.Wheel.WheelRadius + size.WheelSide, Touch = runner.Touch });
             }
 
-            if (Changed(angle) || Mathf.Abs(Slack(flying) - drawnSlack) > 1e-4f)
+            if (flying && sprocket.Data.Slack > 0f) sway.Step(Time.deltaTime, path.Depth);
+            float slack = Slack(flying);
+            if (Changed(angle) || Mathf.Abs(slack - drawnSlack) > 0.005f * slack || Mathf.Abs(sway.Pull - drawnPull) > 1e-3f)
             {
                 drawnAngle = angle;
                 drawn.Clear();
                 drawn.AddRange(circles);
                 path.Up = StraightUp(flying);
+                path.KeepSides = flying;
+                path.Link = (size.Shoe + size.Connector) / 2f;
+                path.Pull = drawnPull = sway.Pull;
                 if (path.Outline(circles))
                 {
                     if (repeatsFor != circles.Count) usualLength = float.NaN;
@@ -236,7 +248,7 @@ namespace Tracks
             if (set <= 0f || tight <= 0f) return 0f;
             if (!flying || float.IsNaN(usualLength)) usualLength = tight;
             else usualLength = Mathf.Lerp(tight, usualLength, Mathf.Exp(-Time.deltaTime / SettleTime));
-            return set * Mathf.Exp(Mathf.Clamp((usualLength - tight) / set, -2f, 1f));
+            return TrackSway.Slack(set, usualLength - tight, sway.Bounce);
         }
 
         // The craft's own up, however the sprocket was turned when it was put on.
@@ -289,6 +301,8 @@ namespace Tracks
         {
             RaiseWheels();
             Record(belt);
+            FeelSway(belt, side);
+            if (sound != null) sound.Hear(bounds.center, belt, Grip.Contacts, size.LinkLength);
             foreach (Runner runner in runners)
             {
                 WheelController wheel = runner.Wheel != null ? runner.Wheel.WheelCollider : null;
@@ -322,6 +336,27 @@ namespace Tracks
             }
         }
 
+        private void FeelSway(float belt, float side)
+        {
+            Rigidbody hull = Hull;
+            if (hull == null || sprocket.Data.Slack <= 0f) return;
+            float push = Grip.Rolling * Mathf.Clamp(belt / 0.3f, -1f, 1f), load = 0f;
+            foreach (TrackGrip.Contact contact in Grip.Contacts)
+            {
+                if (!contact.Touching) continue;
+                push += contact.Force.x;
+                load += contact.Load;
+            }
+            Vector3 speed = hull.GetPointVelocity(sprocket.transform.position), up = sprocket.transform.TransformDirection(new Vector3(0f, Mathf.Cos(path.Up), Mathf.Sin(path.Up)));
+            sway.Feel(push * side, load, lastSpeed.HasValue ? Vector3.Dot(speed - lastSpeed.Value, up) : 0f, Time.fixedDeltaTime);
+            lastSpeed = speed;
+            if (swayLogged >= 60 || Time.time < swayLog + 2f || Mathf.Abs(belt) < 0.3f) return;
+            swayLog = Time.time;
+            swayLogged++;
+            TracksPlugin.Log.LogInfo("Slack of sprocket #" + sprocket.PartScript.Part.Id + " at " + belt.ToString("n1") + " m/s: track pushes " + (push / 1000f).ToString("n1") + " kN with " + (load / 1000f).ToString("n0") + " kN on it, pull "
+                + sway.Pull.ToString("n2") + ", bounce " + sway.Bounce.ToString("n2") + ", deepest " + (path.Depth * 100f).ToString("n0") + " cm, side " + side.ToString("n0"));
+        }
+
         private void Record(float belt)
         {
             Rigidbody body = Hull;
@@ -353,7 +388,7 @@ namespace Tracks
         {
             Vector3 right = sprocket.transform.right * side;
             Rigidbody hull = Hull;
-            float first = float.MaxValue, last = float.MinValue;
+            float first = float.MaxValue, last = float.MinValue, carried = 0f, answers = float.MaxValue;
             foreach (Runner runner in runners)
             {
                 TrackGrip.Contact contact = runner.Contact;
@@ -375,15 +410,30 @@ namespace Tracks
                 if (wheel.SpringMaxLength > 0f)
                 {
                     float deep = wheel.SpringLength > 0f ? 0f : wheel.Radius - Vector3.Dot(wheel.WheelPosition - point, normal);
-                    runner.Stop = BumpStop.Force(BumpStop.Squeeze(wheel.SpringLength, wheel.SpringMaxLength, deep), -Vector3.Dot(speed, normal), wheel.MaxLoad / (2f * 9.81f), Time.fixedDeltaTime);
+                    runner.Stop = BumpStop.Force(BumpStop.Squeeze(wheel.SpringLength, wheel.SpringMaxLength, deep), -Vector3.Dot(speed, normal), wheel.MaxLoad / (2f * 9.81f), Time.fixedDeltaTime, Grip.Firmness);
                     contact.Load = Mathf.Min(contact.Load + runner.Stop, MostLoad * wheel.MaxLoad);
                 }
+                carried += contact.Load / 9.81f;
+                answers = Mathf.Min(answers, MassAt(hull, point, runner.Forward), MassAt(hull, point, runner.Side));
                 float place = InPlane(runner.Wheel).x;
                 first = Mathf.Min(first, place);
                 last = Mathf.Max(last, place);
             }
             Grip.Length = last >= first ? last - first + size.Shoe + size.Connector : 0f;
             Grip.Width = size.HalfWidth * 2f;
+            Grip.Firmness = TrackGrip.FirmnessFor(answers, carried);
+            if (Grip.Firmness >= 1f || firmnessLogged) return;
+            firmnessLogged = true;
+            TracksPlugin.Log.LogInfo("Sprocket #" + sprocket.PartScript.Part.Id + " sits on a light body of " + (hull.mass / ToGameForce).ToString("n0") + " kg, which answers like " + answers.ToString("n1") + " kg under " + carried.ToString("n0") + " kg of load: softer grip");
+        }
+
+        // How heavy the body feels to a push at this point, kg: away from its middle it also turns, and gives way more easily.
+        private static float MassAt(Rigidbody body, Vector3 point, Vector3 way)
+        {
+            Vector3 arm = Quaternion.Inverse(body.rotation * body.inertiaTensorRotation) * Vector3.Cross(point - body.worldCenterOfMass, way), inertia = body.inertiaTensor;
+            float gives = 1f / Mathf.Max(1e-6f, body.mass);
+            for (int i = 0; i < 3; i++) if (inertia[i] > 1e-9f) gives += arm[i] * arm[i] / inertia[i];
+            return 1f / gives / ToGameForce;
         }
 
         public void PushTank()

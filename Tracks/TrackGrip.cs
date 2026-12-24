@@ -30,6 +30,7 @@ namespace Tracks
 
         public float Length;                            // of track on the ground
         public float Width;
+        public float Firmness = 1f;                     // below 1 when the body the track pushes on is much lighter than the load on the wheels
 
         // A bigger track holds better for the same weight.
         public float Friction => RoadHold * (1f + Mathf.Log(1f + Length * Width));
@@ -54,6 +55,13 @@ namespace Tracks
                 foreach (Contact c in Contacts) if (c.Touching) most += c.Load * c.Hold;
                 return most * Friction;
             }
+        }
+
+        // Mass is the least that the body answers a push at the wheels with, and carried the load on them, both in kg.
+        // A tank's hull is well above the limit; a sprocket on a small body of its own would be thrown to and fro by a grip made for the whole tank.
+        public static float FirmnessFor(float mass, float carried)
+        {
+            return carried > 0f ? Mathf.Clamp(2f * mass / carried, 0.00001f, 1f) : 1f;
         }
 
         // The push on the tank along the track if the belt runs at this speed for the step. Grows with the belt's speed.
@@ -83,8 +91,8 @@ namespace Tracks
             float along = c.Load * c.Hold * friction, across = along * SideHold;
             if (along <= 0f) return Vector2.zero;
             // Stiff enough to be at the limit at full shear, but never too stiff for the length of the step.
-            float mass = c.Load / Gravity, stiffness = Mathf.Min(along / FullShear, 0.3f * mass / (dt * dt));
-            float damping = 2f * Damping * Mathf.Sqrt(stiffness * mass);
+            float mass = c.Load / Gravity, stiffness = Mathf.Min(along / FullShear, 0.3f * mass * Firmness / (dt * dt));
+            float damping = 2f * Damping * Mathf.Sqrt(stiffness * mass * Firmness);
             Vector2 slide = new Vector2(c.Speed.x - belt, c.Speed.y);
             float renewed = 1f + Mathf.Abs(beltBefore) * dt / Mathf.Max(0.2f, Length / 2f);
             shear = (c.Shear + slide * dt) / renewed;

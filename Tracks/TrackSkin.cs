@@ -32,7 +32,9 @@ namespace Tracks
         // Same points in new places, so the paint stored in the mesh stays.
         public void Resize(TrackSize size)
         {
-            Mesh.vertices = size.SizeLink(model.vertices);
+            Vector3[] points = model.vertices;
+            Mesh.vertices = size.SizeLink(points);
+            Mesh.normals = size.SizeLinkNormals(points, model.normals, model.triangles);
             Mesh.RecalculateBounds();
         }
     }

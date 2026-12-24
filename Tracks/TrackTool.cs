@@ -84,7 +84,9 @@ namespace Tracks
             if (container != null) Object.Destroy(container);
             markers.Clear();
             Designer.ShowMessage(string.Empty);
-            if (changed && sprocket != null) Designer.CreateUndoStepForSelectedPart("Edit Track");
+            if (!changed || sprocket == null) return;
+            Designer.SetAircraftStructureChanged();
+            Designer.CreateUndoStepForSelectedPart("Edit Track");
         }
 
         private void Close() { Designer.Tools.SelectMovePartTool(); }
