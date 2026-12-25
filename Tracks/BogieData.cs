@@ -22,7 +22,9 @@ namespace Tracks
         private const float MostSize = 10f, MostTrack = 10f, MinWheel = 0.10f, MaxWheel = 0.15f;
         // The Churchill bogie's wheels are modelled for rails from here to here, from the middle of the track.
         internal const float ModelRailIn = 0.104f, ModelRailOut = 0.154f;
-        private const float CheekIn = 0.084f, CheekOut = 0.128f, FlangeOut = 0.018f, NarrowestRail = 0.050f, WheelByShaft = 0.137f;
+        internal const float FlangeOut = 0.018f, NarrowestRail = 0.050f;
+        private const float CheekIn = 0.084f, CheekOut = 0.128f, WheelByShaft = 0.137f;
+        private const float HullByCheeks = 0.117f, HullByWheels = 0.099f;     // room from the rails to the hull, with the bracket's cheeks outside the wheels or between them
         private const float FlangeHeight = 0.035f;       // over the tread, at every wheel size
         private const float Same = 0.0005f;     // m
 
@@ -74,6 +76,7 @@ namespace Tracks
         private readonly float[] _hubs = new float[4];      // m along the axle from the middle of the bogie to each wheel's mount, so that its tyre is in the middle
         private static readonly string[] HubNames = { "frontHub", "rearHub", "frontInnerHub", "rearInnerHub" };
         private float _railIn, _railOut, _trackAt;          // m: the rails of the track it runs on, from the track's middle, and from there to the hull; 0 without one
+        private bool _flat;                                 // that track has no rails: these are the places on its links
         private bool _refreshReadings, _refreshPanel;
 
         internal BogieShape Shape { get; }
@@ -97,14 +100,17 @@ namespace Tracks
         public bool Follows => _trackAt > 0f;
         public float WheelRadius => CheekShift > 0f ? Mathf.Min(_wheel, WheelByShaft) : _wheel;
         // What rolls: the treads on a track's rails, and the flanges' edges on anything flat.
-        public float RollRadius => Follows ? WheelRadius : WheelRadius + FlangeHeight;
+        public float RollRadius => Follows && !_flat ? WheelRadius : WheelRadius + FlangeHeight;
         public float RailIn => Follows ? Mathf.Max(_railIn / _size, NarrowestRail) : ModelRailIn + (MountFor(_track) - Shape.Mount) / 2f;
         public float RailOut => Follows ? Mathf.Max(_railOut / _size, RailIn + 0.01f) : ModelRailOut + (MountFor(_track) - Shape.Mount) / 2f;
         // Wheels close together have the bracket's cheeks outside them instead of between them, and slimmer springs and a slimmer arm.
         public float CheekShift => Shape.Single && RailOut < CheekOut ? RailOut + FlangeOut + 0.003f - CheekIn : 0f;
         public float SpringShare => Mathf.Min(1f, (RailIn - 0.0035f) / 0.0745f);
         public float ArmShare => Mathf.Min(1f, (RailIn - 0.025f) / 0.078f);
-        private float Nearest => RailOut + (CheekShift > 0f ? 0.117f : 0.099f);
+        private float Nearest => RailOut + (CheekShift > 0f ? HullByCheeks : HullByWheels);
+
+        // The outer edge of the furthest rails that leave the bracket room.
+        internal static float Farthest(float hull) { return hull - HullByWheels >= CheekOut ? hull - HullByWheels : Mathf.Min(hull - HullByCheeks, CheekOut - 0.001f); }
         public float Travel => BogieMotion.Travel(Shape, Arm) * _size;
 
         // At 100% size, from the middle of the wheels to the hull.
@@ -124,12 +130,20 @@ namespace Tracks
             return true;
         }
 
+        // Also on a track without rails, where the wheels run beside its guides.
+        internal bool Follow(TrackSize track, float trackAt)
+        {
+            bool turned = _flat == track.HasRails;
+            _flat = !track.HasRails;
+            return Follow(track.RailIn, track.RailOut, trackAt) || turned;
+        }
+
         // On other rails than those it was built for: a track that was changed in the craft file. Its back plate and its axle stay where they are.
         internal bool TakeRails(TrackSize track)
         {
             const float near = 0.003f;
             if (Mathf.Abs(RailIn * _size - track.RailIn) < near && Mathf.Abs(RailOut * _size - track.RailOut) < near) return false;
-            return Follow(track.RailIn, track.RailOut, Mount * _size);
+            return Follow(track, Mount * _size);
         }
 
         // Why its wheels can't stand on the rails of their track; null if they do.
@@ -256,6 +270,7 @@ namespace Tracks
             {
                 state.SetAttributeValue("wheelRadius", _wheel);
                 state.SetAttributeValue("shaftAhead", _shaftAhead);
+                if (Follows && _flat) state.SetAttributeValue("flat", true);
                 if (Follows) state.SetAttributeValue("rails", string.Join(" ", new[] { _railIn, _railOut, _trackAt }.Select(v => v.ToString("0.#####", CultureInfo.InvariantCulture))));
             }
             if (Shape.RollerRadius > 0f) state.SetAttributeValue("returnRoller", _roller);
@@ -281,6 +296,7 @@ namespace Tracks
             _wheel = Restored(stateElement, "wheelRadius", BogieShape.Churchill.TreadRadius, MinWheel, MaxWheel);
             _shaftAhead = (string)stateElement.Attribute("shaftAhead") == Without ? Without : With;
             RestoreRails((string)stateElement.Attribute("rails"));
+            _flat = (string)stateElement.Attribute("flat") == "true";
             _stiffness = Restored(stateElement, "stiffness", 1f, MinStiffness, MaxStiffness);
             _damper = Restored(stateElement, "damper", 1f, 0f, MaxDamper);
             for (int i = 0; i < Shape.Wheels; i++) _hubs[i] = Restored(stateElement, HubNames[i], 0f, -5f, 5f);

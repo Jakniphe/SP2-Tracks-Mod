@@ -358,7 +358,7 @@ namespace Tracks
             if (LoadContext == CraftLoadContext.Designer)
             {
                 Data.RecoverWheels();
-                if (Data.Size.HasRails) LeadBogies();
+                LeadBogies();
             }
             if (_track != null && LoadContext == CraftLoadContext.Designer && _track.Shoe != Data.Shoe)
             {
@@ -369,7 +369,7 @@ namespace Tracks
             {
                 if (Data.Wheels.Count == 0) return;
                 _track = new Track(this);
-                if (LoadContext != CraftLoadContext.Designer && Data.Size.HasRails) ShapeBogies();
+                if (LoadContext != CraftLoadContext.Designer) ShapeBogies();
             }
             DrawTest.Working.Start();
             _track.Update(_angle * Mathf.Deg2Rad);
@@ -387,7 +387,7 @@ namespace Tracks
 
         private void ShapeBogies() { foreach (BogieData bogie in Flanged()) if (bogie.TakeRails(Data.Size)) BogieModel.Reshape(bogie.Script.PartScript, bogie); }
 
-        // The bogies in this track whose wheels run on its rails.
+        // The bogies with flanged wheels in this track.
         private IEnumerable<BogieData> Flanged()
         {
             foreach (TrackWheel wheel in Data.Wheels)

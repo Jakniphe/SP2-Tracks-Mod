@@ -182,6 +182,7 @@ namespace Tracks
             BogieClick.Keep(PartScript, Data);
             // Not while the player is moving something.
             if (Mouse.current != null && Mouse.current.leftButton.isPressed) return;
+            BogieAxles.Separate(PartScript.Part);
             if (Data.Shape.Single)
             {
                 FollowTrack();
@@ -202,7 +203,7 @@ namespace Tracks
             _led = Time.frameCount;
         }
 
-        // The Churchill bogie's wheels stand on the rails of their track, wherever its back plate is on the hull.
+        // The Churchill bogie's wheels stand on the rails of their track, or beside its guides, wherever its back plate is on the hull.
         private void FollowTrack()
         {
             bool changed = false;
@@ -212,7 +213,7 @@ namespace Tracks
                 TrackSize size = _leader.Data.Size;
                 Transform track = _leader.PartScript.transform;
                 float at = Vector3.Dot(track.position - transform.TransformPoint(PartScript.Part.AttachPoints[0].Position), transform.right);
-                if (Mathf.Abs(Vector3.Dot(track.right, transform.right)) > 0.99f && at > size.RailOut) changed = Data.Follow(size.RailIn, size.RailOut, at);
+                if (Mathf.Abs(Vector3.Dot(track.right, transform.right)) > 0.99f && at > size.RailOut) changed = Data.Follow(size, at);
             }
             else if (Data.Follows && ++_alone > Patience) changed = Data.Follow(0f, 0f, 0f);
             if (changed) Data.Refit();
