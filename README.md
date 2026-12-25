@@ -41,7 +41,7 @@ To remove it, delete `BepInEx/plugins/Tracks`.
 Tips
 - With two guides the wheels run between them; with one guide use wheels in pairs with a gap for it.
 - Very small wheels are too tight for the links. Try a smaller Scale.
-- Use Scale for a giant tank. A sprocket scaled in the craft file gets the same Scale by itself when the craft loads, up to 1000%, and its weight grows with it.
+- Use Scale for a giant tank. In the designer's XML properties, `scale` of a sprocket or bogie is the same number as its Scale or Size setting, and goes up to 1000%. The part stays on the hull. One scaled in the craft file itself takes that over when the craft loads.
 - No drive? A message at the start of the flight names a sprocket that has no engine connected.
 
 Found a bug? Open an issue with your `BepInEx/LogOutput.log` and, if you can, the craft.

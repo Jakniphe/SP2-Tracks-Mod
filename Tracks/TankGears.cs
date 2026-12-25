@@ -16,7 +16,9 @@ namespace Tracks
         private const float DownTo = 0.9f;          // of the engine's highest, after shifting down
         private const float Overrun = 1.1f;         // of the engine's highest, where the craft drives the engine too fast
         private const float Off = 0.05f;            // of the throttle
-        private const float Ahead = 1.2f, MostAhead = 1.6f;     // s that it looks ahead to skip gears that would soon be over, and how much faster it expects to be by then at most
+        private const float Ahead = 1.2f, MostAhead = 1.12f;     // s that it looks ahead to skip gears that would soon be over, and how much faster it expects to be by then at most
+        private const int MostUp = 2;               // gears at once, so that the engine keeps its revs
+        private const float LeastThrottle = 0.5f;   // the pull of a higher gear counts at the throttle that is given, and at least at this much
         private const float Launch = 0.3f;          // the least pull to drive off with, compared with the weight, on top of what the ground takes
 
         // The pull in first gear at the engine's highest torque, compared with the craft's weight.
@@ -86,13 +88,14 @@ namespace Tracks
             float soon = Mathf.Clamp(1f + band.Gains * Ahead / axle, 1f, MostAhead);
             float Pull(int g, float slowed = 1f) { return pull(slowed * Revs(g)) * ratios[g - 1]; }
 
+            float given = Mathf.Clamp(demand, LeastThrottle, 1f);
             // The engine's limit comes before everything else.
             int least = 1;
             while (least < last && Revs(least) > (least == gear ? TopRevs : DownTo)) least++;
-            if (least > gear) return Pull(least, Slowed) >= needed || Revs(gear) > Overrun ? least : gear;
+            if (least > gear) return given * Pull(least, Slowed) >= Spare * needed || Revs(gear) > Overrun ? least : gear;
 
-            int best = last;
-            while (best > least && (Revs(best) * (best > gear ? soon : 1f) < band.Low || (best > gear ? Pull(best, Slowed) : Pull(best)) < Spare * needed)) best--;
+            int best = Mathf.Max(least, Mathf.Min(last, gear + MostUp));
+            while (best > least && (Revs(best) * (best > gear ? soon : 1f) < band.Low || (best > gear ? given * Pull(best, Slowed) : Pull(best)) < Spare * needed)) best--;
             // Too steep for all of them: the one that pulls hardest.
             if (best == least && Pull(best) < Spare * needed)
                 for (int g = least + 1; g <= last; g++) if (Pull(g) > Pull(best)) best = g;
@@ -106,7 +109,7 @@ namespace Tracks
         // Keeps it from going back and forth between two gears.
         public sealed class Shifter
         {
-            private const float SameWay = 1f, OtherWay = 1.5f, OnHills = 3f;     // s after a shift, before the next one; the last for going up again on a hill
+            private const float SameWay = 1f, OtherWay = 1.5f, OnHills = 3f, Downward = 0.5f;     // s after a shift, before the next one; the last two for going up again on a hill, and further down
             private const float Easier = 0.85f, Faster = 1.25f, Forgets = 8f;     // the ground, the speed or the time (s), before it tries a gear again that couldn't pull
 
             private float since = 10f, sinceFailed, failedOn, failedAt, wentUpAt;
@@ -120,7 +123,7 @@ namespace Tracks
                 sinceFailed += dt;
                 if (failed > 0 && (sinceFailed > Forgets || needed < Easier * failedOn || axle > Faster * failedAt)) failed = 0;
                 if (best > gear && failed > 0 && best >= failed) best = Mathf.Max(gear, failed - 1);
-                if (best == gear || !hurry && since < (best > gear == wentUp ? SameWay : best > gear && failed > 0 ? OnHills : OtherWay)) return gear;
+                if (best == gear || !hurry && since < (best < gear && !wentUp ? Downward : best > gear == wentUp ? SameWay : best > gear && failed > 0 ? OnHills : OtherWay)) return gear;
                 wentUp = best > gear;
                 // The higher gear was too much for this ground. A turn that slowed the tank says nothing about that.
                 if (!wentUp && !hurry && !turning && has < Spare * needed) { sinceFailed = 0f; failed = gear; failedOn = needed; failedAt = Mathf.Max(axle, wentUpAt); }

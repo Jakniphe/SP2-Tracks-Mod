@@ -256,6 +256,25 @@ namespace Tracks
             TracksPlugin.Log?.LogInfo("Sprocket #" + Part.Id + " was scaled in the craft file; its Scale is now " + (_scale * 100f).ToString("n0") + "%");
         }
 
+        // The size a saved sprocket has.
+        internal static TrackSize SizeIn(XElement state)
+        {
+            SprocketData data = new SprocketData();
+            data.RestoreSize(state);
+            return data.Size;
+        }
+
+        private void RestoreSize(XElement stateElement)
+        {
+            _guides = Chosen(stateElement, "guides", GuideCount.Double);
+            Style = Chosen(stateElement, "style", SprocketStyle.American);
+            _teeth = Mathf.Clamp((int?)stateElement.Attribute("teeth") ?? TrackSize.StandardTeeth, TrackSize.FewestRollers, TrackSize.MaxTeeth);
+            _width = Restored(stateElement, "width", TrackSize.UsualWidth(Style), MinRussianWidth, MostWidth);
+            KeepInRange();
+            _scale = Restored(stateElement, "scale", 1f, MinScale, MostScale);
+            _standOff = Restored(stateElement, "standOff", 0f, 0f, MostStandOff);
+        }
+
         public override void RestoreFromState(XElement stateElement, int craftXmlVersion)
         {
             base.RestoreFromState(stateElement, craftXmlVersion);
@@ -265,13 +284,7 @@ namespace Tracks
             _magicEngineId = Mathf.Max(0, (int?)stateElement.Attribute("magicEngineId") ?? 0);
             _steering = Chosen(stateElement, "steering", SteeringKind.Brake);
             _turnSpeed = Restored(stateElement, "turnSpeed", StandardTurn, MinTurn, MaxTurn);
-            _guides = Chosen(stateElement, "guides", GuideCount.Double);
-            Style = Chosen(stateElement, "style", SprocketStyle.American);
-            _teeth = Mathf.Clamp((int?)stateElement.Attribute("teeth") ?? TrackSize.StandardTeeth, TrackSize.FewestRollers, TrackSize.MaxTeeth);
-            _width = Restored(stateElement, "width", TrackSize.UsualWidth(Style), MinRussianWidth, MostWidth);
-            KeepInRange();
-            _scale = Restored(stateElement, "scale", 1f, MinScale, MostScale);
-            _standOff = Restored(stateElement, "standOff", 0f, 0f, MostStandOff);
+            RestoreSize(stateElement);
             TakePartScale();
             _slack = Restored(stateElement, "slack", 0f, 0f, MaxSlack);
             RecalculateMass(true);
