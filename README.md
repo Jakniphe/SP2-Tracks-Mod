@@ -1,8 +1,8 @@
-# Tracks for SimplePlanes 2 (BETA)
+# Tracks for SimplePlanes 2 (Early Access)
 
 Working tank tracks for SimplePlanes 2: a drive sprocket, links that run round your wheels, and tank steering.
 
-**This is a beta.** Expect bugs, and things may change between versions. Multiplayer is untested. Keep a copy of any craft you care about. A craft with a Track Sprocket needs the mod to open.
+**This mod is in early access.** Expect bugs, and things may change between versions. Multiplayer is untested. Keep a copy of any craft you care about. A craft with a Track Sprocket needs the mod to open.
 
 ## Install
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx/releases) (Windows x64) into the SimplePlanes 2 folder and start the game once.
