@@ -20,14 +20,20 @@ namespace Tracks
         private const float SpinBelow = 2f, SpinUpTo = 3f;      // m/s of the tank, to start and to keep spinning on the spot
         private const float Hands = 0.05f;          // of the throttle, below which the pilot gives none
 
-        private const float LowRevs = 0.7f;         // compared with the engine's highest: up to here a turn may drive lower than first gear
+        private const float LeastLower = 2f, MostLower = 8f, TurnPull = 0.9f;   // how much lower than first gear a turn may drive at full lever, and the pull that is for, compared with what makes the tracks slide
+        private const float TurnRate = 4f;          // per second: how quickly the clutch comes in for a turn at walking pace, which no jerk forward can follow
+        private const float LowRevs = 0.7f;         // compared with the engine's highest: up to here a turn or a hill may drive lower than first gear
+        private const float HillPull = 1.25f;       // compared with what the hill takes, so that the tank also picks up speed
+        private const float RollingBack = 0.1f;     // rad/s of the sprockets together, against the gear
+        private const float HillEase = 0.4f;        // s, so that a bump doesn't count as a hill
 
         private readonly IPowertrain powertrain;
         private readonly List<SprocketScript> sprockets = new List<SprocketScript>();
         private EngineComponent engine;
-        private float share = Start, holds, foot = 1f, steppedAt = -1f;
-        private bool shifted;
-        private int gear;
+        private float share = Start, holds, slope, drag, hill, foot = 1f, steppedAt = -1f;
+        private bool shifted, turningSlowly;
+        private int gear, hillsLogged;
+        private float hillLogged = -10f;
 
         public TrackClutch(IPowertrain powertrain) { this.powertrain = powertrain; }
 
@@ -52,7 +58,7 @@ namespace Tracks
             float speed = 0f, share = 0f;
             foreach (SprocketScript s in sprockets)
             {
-                if (s == null || s.Drive == null) continue;
+                if (!SprocketScript.Works(s) || s.Drive == null) continue;
                 neutral &= s.Data.Neutral;
                 turning |= s.Lever != 0f;
                 changing |= s.ChangingWay;
@@ -79,44 +85,97 @@ namespace Tracks
             if (clutch == null || transmission == null || steppedAt == Time.fixedTime) return;
             steppedAt = Time.fixedTime;
             TrackGearbox.Register(transmission);
+            TrackGearbox.TryGet(transmission, out TrackGearbox.Shaft shaft);
             float dt = Time.fixedDeltaTime;
-            share = Next(share, clutch.clutchInput, gear, transmission.Gear, ref shifted, dt);
-            gear = transmission.Gear;
             StepSpin();
+            hill = Hill(slope, drag, transmission.Gear < 0 ? -1f : 1f);
+            share = Next(share, clutch.clutchInput, gear, transmission.Gear, turningSlowly || Rolls(share, hill, holds), ref shifted, dt);
+            gear = transmission.Gear;
 
-            float now = 0f, turn = 0f, brake = 0f, fastest = 0f;
+            float now = 0f, uphill = 0f, rolling = 0f, forward = 0f, turn = 0f, brake = 0f, fastest = 0f;
             foreach (SprocketScript s in sprockets)
             {
-                if (s == null || s.Drive == null) continue;
-                if (s.Drive.Grip != null) now += s.Drive.Grip.Most * s.Drive.PinRadius;
+                if (!SprocketScript.Works(s) || s.Drive == null) continue;
+                if (s.Drive.Grip != null)
+                {
+                    now += s.Drive.Grip.Most * s.Drive.PinRadius;
+                    uphill += s.Drive.Grip.Uphill * s.Drive.PinRadius;
+                    rolling += s.Drive.Grip.Rolling * s.Drive.PinRadius;
+                }
+                forward += s.Drive.outputAngularVelocity;
                 turn = Mathf.Max(turn, Mathf.Abs(s.Lever));
                 brake = Mathf.Max(brake, Mathf.Clamp01(s.BrakeInput));
                 fastest = Mathf.Max(fastest, Mathf.Abs(s.TrackSpeed));
             }
+            turningSlowly = turn > Hands && brake < 0.5f && fastest < PivotSpeed;
+            shaft.Turning = turningSlowly;
             // A hop doesn't make the driver let go of the clutch.
             holds = now > holds ? now : Mathf.Lerp(now, holds, Mathf.Exp(-dt));
-            clutch.slipTorque = Torque(share, holds * (1f + (Spinning ? 0f : Mathf.Clamp01(turn)) * Mathf.InverseLerp(DriveSpeed, PivotSpeed, fastest)), transmission.currentGearRatio, powertrain.EnginePeakTorque);
+            // In the air the last hill still counts.
+            if (now > 0f)
+            {
+                slope = Mathf.Lerp(uphill, slope, Mathf.Exp(-dt / HillEase));
+                drag = Mathf.Lerp(rolling, drag, Mathf.Exp(-dt / HillEase));
+            }
+            shaft.Needed = hill = Hill(slope, drag, Way);
+            shaft.RollsBack = Way * forward < -RollingBack;
+            shaft.Peak = powertrain.EnginePeakTorque;
+            shaft.Highest = powertrain.EngineMaxRpm;
+            clutch.slipTorque = Torque(share, holds * (1f + (Spinning ? 0f : TurnPower.Asked(turn)) * Mathf.InverseLerp(DriveSpeed, PivotSpeed, fastest)), transmission.currentGearRatio, powertrain.EnginePeakTorque);
 
             if (engine == null && (engine = powertrain.Powertrain.engine) != null) engine.powerModifiers.Add(() => foot);
             if (engine == null || transmission.vehicleController == null) return;
-            TrackGearbox.TryGet(transmission, out TrackGearbox.Shaft shaft);
             float tracks = gear != 0 ? shaft.Speed * 30f / Mathf.PI : 0f;
-            shaft.Lower = Mathf.Abs(gear) == 1 ? Lower(turn * (1f - brake), tracks / shaft.Lower, powertrain.EngineMaxRpm) : 1f;
+            float first = transmission.currentGearRatio / shaft.Lower, plain = tracks / shaft.Lower;
+            shaft.Lower = Mathf.Abs(gear) == 1 ? Mathf.Max(Lower(turn * (1f - brake), plain, powertrain.EngineMaxRpm, Lowest(holds, first, powertrain.EnginePeakTorque)),
+                Climb(shaft.RollsBack ? 0f : plain, powertrain.EngineMaxRpm, hill, holds, first, powertrain.EnginePeakTorque)) : 1f;
             State = (Spinning ? "spinning, " : "") + "gear " + gear + (shaft.Lower > 1.01f ? " / " + shaft.Lower.ToString("0.0") : "") + ", engine " + engine.OutputRPM.ToString("n0") + " rpm";
+            if (turn == 0f && hill > 2f * drag) LogHill(fastest, shaft.RollsBack);
             foot = gear == 0 ? 1f : Foot(transmission.vehicleController.input.InputSwappedThrottle, engine.OutputRPM, tracks, powertrain.EngineIdleRpm, powertrain.EngineMaxRpm);
         }
 
-        // Tracks is their speed in plain first gear, rpm at the engine.
-        internal static float Lower(float turn, float tracks, float highest)
+        // Every two seconds on a hill.
+        private void LogHill(float speed, bool back)
         {
-            return Mathf.Clamp(LowRevs * highest / Mathf.Max(1f, tracks), 1f, 1f + Mathf.Clamp01(turn));
+            if (hillsLogged >= 60 || Time.time < hillLogged + 2f) return;
+            hillLogged = Time.time;
+            hillsLogged++;
+            TracksPlugin.Log.LogInfo("Hill: takes " + (hill / 1000f).ToString("n1") + " kN m of the " + (holds / 1000f).ToString("n1") + " the tracks can hold, tracks " + speed.ToString("n1") + " m/s" + (back ? " backward" : "") + ", " + State);
         }
 
-        internal static float Next(float share, float engaged, int gearBefore, int gear, ref bool shifted, float dt)
+        // Tracks is their speed in plain first gear, rpm at the engine.
+        internal static float Lower(float turn, float tracks, float highest, float lowest)
+        {
+            return Mathf.Clamp(LowRevs * highest / Mathf.Max(1f, tracks), 1f, Mathf.Lerp(1f, lowest, TurnPower.Asked(turn)));
+        }
+
+        // As low as the engine needs to drag the tracks sideways through a turn, which takes more the heavier the tank and the longer its tracks. Ratio is first gear's.
+        internal static float Lowest(float holds, float ratio, float peak)
+        {
+            float first = Mathf.Abs(ratio) * peak;
+            return first < 1e-3f ? LeastLower : Mathf.Clamp(TurnPull * holds / first, LeastLower, MostLower);
+        }
+
+        // The torque at the sprockets that holds the tank's speed, N m. Slope is what the hill takes when driving forward, drag what the track takes either way.
+        internal static float Hill(float slope, float drag, float way) { return Mathf.Max(0f, way * slope + drag); }
+
+        // How much lower than first gear to drive straight up a hill: as low as the hill takes, but no lower than the tracks can grip. Needed is the torque at the sprockets that holds the tank's speed.
+        internal static float Climb(float tracks, float highest, float needed, float holds, float ratio, float peak)
+        {
+            float first = Mathf.Abs(ratio) * peak;
+            if (first < 1e-3f) return 1f;
+            float lowest = Mathf.Clamp(Mathf.Min(HillPull * needed, Full * holds) / first, 1f, MostLower);
+            return Mathf.Clamp(LowRevs * highest / Mathf.Max(1f, tracks), 1f, lowest);
+        }
+
+        // The clutch doesn't hold the tank on the hill yet, so it has to come in quickly.
+        internal static bool Rolls(float share, float needed, float holds) { return share * holds < 1.1f * needed; }
+
+        internal static float Next(float share, float engaged, int gearBefore, int gear, bool turning, ref bool shifted, float dt)
         {
             if (engaged < 0.05f || gear == 0 || gear * gearBefore < 0) { shifted = false; return Start; }
             if (gear != gearBefore) { shifted = gearBefore != 0; return Mathf.Min(share, AfterShift); }
-            float rate = share >= Firm ? Slowly : shifted ? AfterShiftRate : PullAway;
+            float rate = turning ? TurnRate : share >= Firm ? Slowly : shifted ? AfterShiftRate : PullAway;
             return Mathf.Min(Full, share + rate * dt);
         }
 

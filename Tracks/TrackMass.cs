@@ -8,6 +8,14 @@ namespace Tracks
     {
         private const float ManganeseSteel = 7870f, Rubber = 1150f;     // kg/m3
 
+        // How much of the measured volume is steel, for links whose shapes reach into each other: buried parts would count twice, and faces left out inside count wrong.
+        private static readonly Dictionary<string, float> Solid = new Dictionary<string, float>
+        {
+            { "french_light", 0.9915f }, { "french_heavy", 0.8204f }, { "russian_light", 0.9220f }, { "russian_light_second", 0.9407f }, { "russian_light_teeth", 0.8727f },
+            { "russian_light_teeth_second", 0.9139f }, { "russian_medium", 0.9991f }, { "russian_medium_second", 0.9991f }, { "russian_heavy", 0.7396f },
+            { "british_ribbed", 0.9164f }, { "british_infantry", 0.9675f }, { "british_wwi", 1.0481f }, { "british_rail", 0.9167f }
+        };
+
         // kg, and where the middle of that weight is, in the sprocket's own plane (x forward, y up). None without wheels to run round.
         public static float Weigh(TrackSize size, string shoe, string connector, IList<TrackPath.Wheel> wheels, float slack, float up, out Vector2 middle)
         {
@@ -24,6 +32,16 @@ namespace Tracks
             return mass;
         }
 
+        // kg per metre of track.
+        public static float PerMetre(TrackSize size, string shoe, string connector) { return (Link(size, shoe) + Link(size, connector)) / (size.Shoe + size.Connector); }
+
+        // N, what the ground takes off the hull at one wheel: its share of the track lying between the first and the last wheel on the ground.
+        // Never more than the wheel presses down with, so it fades as the wheel lifts off. Upright is 1 on level ground: on a slope the track also hangs from the sprocket.
+        public static float Laid(float perMetre, float length, int wheels, float pressed, float upright)
+        {
+            return wheels > 0 ? Mathf.Clamp(perMetre * length * 9.81f / wheels * Mathf.Max(0f, upright), 0f, Mathf.Max(0f, pressed)) : 0f;
+        }
+
         // kg. The last paint slot is the pins, except on connectors with only one. They fill holes that the castings are modelled without, so they add nothing.
         public static float Link(TrackSize size, string name)
         {
@@ -32,6 +50,7 @@ namespace Tracks
             Vector3[] points = size.SizeLink(model.vertices);
             int slots = model.subMeshCount;
             for (int i = 0; i < Mathf.Max(1, slots - 1); i++) mass += (float)Volume(points, model.GetTriangles(i)) * (i == 1 ? Rubber : ManganeseSteel);
+            if (Solid.TryGetValue(name, out float solid)) mass *= solid;
             return size.LinkMasses[name] = mass;
         }
 

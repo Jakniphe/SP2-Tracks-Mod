@@ -12,13 +12,13 @@ namespace Tracks
     internal sealed class TrackPath
     {
         [Flags]
-        public enum Sides { Auto = 0, Top = 1, Front = 2, Bottom = 4, Back = 8 }
+        public enum Sides { Auto = 0, Top = 1, Front = 2, Bottom = 4, Back = 8, Rest = 16 }
 
         public struct Wheel
         {
             public Vector2 Centre;
             public float Radius;    // to the pin line
-            public Sides Touch;     // Auto: the nearest run, or with KeepSides the one it touched before
+            public Sides Touch;     // Auto: the nearest run, or with KeepSides the one it touched before. Rest: only holds up track that comes down on it
         }
 
         private struct Contact
@@ -81,6 +81,19 @@ namespace Tracks
         private float lastCurve = 0.3f;                                 // the likeliest answer for the next frame
         private float meshedStart, meshedEnd;                           // distances between which spacing is exact
 
+        // Whether the track lies on this wheel or goes round it.
+        public bool Carries(int wheel) { return stops.Exists(s => s.Wheel == wheel); }
+
+        // 0: the track runs straight on past this wheel, or only bends over it, and the wheel rolls along it. 1: its links lie round the wheel and turn with it.
+        public float Wraps(int wheel)
+        {
+            float most = 0f;
+            foreach (Stop stop in stops) if (stop.Wheel == wheel) most = Mathf.Max(most, Wrapped(stop));
+            return most;
+        }
+
+        private float Wrapped(Stop stop) { return Link <= 0f ? 1f : Mathf.InverseLerp(0.55f, 1.3f, (stop.Out - stop.In) / (2f * Mathf.Atan(Link / 2f / wheels[stop.Wheel].Radius))); }
+
         public static Vector2 Out(float angle) { return new Vector2(Mathf.Sin(angle), Mathf.Cos(angle)); }
         public static Vector2 Ahead(float angle) { return new Vector2(Mathf.Cos(angle), -Mathf.Sin(angle)); }
 
@@ -137,7 +150,7 @@ namespace Tracks
         {
             float radius = wheels[stop.Wheel].Radius;
             if (stop.Wheel == 0 || Link <= 0f) return radius;
-            return Mathf.Lerp(radius, FlatCircle(radius), Mathf.InverseLerp(0.55f, 1.3f, (stop.Out - stop.In) / (2f * Mathf.Atan(Link / 2f / radius))));
+            return Mathf.Lerp(radius, FlatCircle(radius), Wrapped(stop));
         }
 
         // Through both pins of a link whose middle touches the wheel.

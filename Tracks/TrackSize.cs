@@ -27,8 +27,10 @@ namespace Tracks
             public float SprocketLine, OuterLine, InnerShare;    // where the wheel widens, from the middle, and the inner line's share of it
             public float Tip;                          // tooth tips, or the rims of a wheel with rollers, above the pin line at the tooth
             public float RingEdge, InnerEnd, HubFace;
+            public float HullPipe;                     // how far inside the pin circle the pipe to the hull ends, where bolts stick out round it; 0 without bolts
             public int FewestTeeth;                    // fewer would bend the hinges too far
             public float Hang;                         // 1/m
+            public float[] Rail;                       // for flanged wheels: from here to here, from the middle
         }
 
         private static readonly Dictionary<SprocketStyle, Shape> shapes = new Dictionary<SprocketStyle, Shape>
@@ -37,14 +39,14 @@ namespace Tracks
             {
                 Link = "sherman_shoe", Sprocket = "sherman_sprocket_", Shoe = 0.084f, Connector = 0.063f, WheelSide = 0.020f, Thickness = 0.058f,
                 Width = StandardWidth, Narrowest = 0.385f, Tooth = 0.19f, Grow = new[] { 0.03f, 0.096f, 0.3f, 0.1225f, 0.15f, 0.7f }, SprocketLine = 0.124f, Tip = 0.0232f,
-                RingEdge = 0.1975f, InnerEnd = 0.2115f, HubFace = 0.128f, FewestTeeth = MinTeeth, Hang = 4f
+                RingEdge = 0.1975f, InnerEnd = 0.2115f, HubFace = 0.128f, HullPipe = 0.124f, FewestTeeth = MinTeeth, Hang = 4f
             },
             // The two plates of a link take all the extra width, the bends of their ridges included.
             [SprocketStyle.AmericanE8] = new Shape
             {
                 Link = "sherman_e8", Second = "sherman_e8_connector", Sprocket = "sherman_sprocket_", Shoe = 0.084f, Connector = 0.063f, HasFront = true, WheelSide = 0.020f, Thickness = 0.058f,
                 Width = StandardWidth, Narrowest = 0.385f, Usual = 0.585f, Tooth = 0.19f, Grow = new[] { 0.03f, 0.15f, 1f }, SprocketLine = 0.124f, Tip = 0.0232f,
-                RingEdge = 0.1975f, InnerEnd = 0.2115f, HubFace = 0.128f, FewestTeeth = MinTeeth, Hang = 4f
+                RingEdge = 0.1975f, InnerEnd = 0.2115f, HubFace = 0.128f, HullPipe = 0.124f, FewestTeeth = MinTeeth, Hang = 4f
             },
             // The inner line is between the guide and the holes beside it. The outer line is inside the tooth slots, so the slots and the toothed rings move together.
             [SprocketStyle.Czechoslovak] = new Shape
@@ -96,7 +98,7 @@ namespace Tracks
             [SprocketStyle.RussianNotched] = new Shape
             {
                 Link = "russian_light_teeth", Second = "russian_light_teeth_second", Sprocket = "russian_light_teeth_sprocket_", Shoe = 0.172f, Connector = 0.172f, OnePin = true, WheelSide = 0.014f, Thickness = 0.028f,
-                Width = 0.372f, Narrowest = 0.350f, Tooth = 0.16f, Grow = new[] { 0.0105f, 0.0245f, 1f, 0.0305f, 0.121f, 4f, 0.1296f, 0.1299f, 2f }, SprocketLine = 0.040f, Tip = 0.021f,
+                Width = 0.372f, Narrowest = 0.350f, Usual = 0.370f, Tooth = 0.16f, Grow = new[] { 0.0105f, 0.0245f, 1f, 0.0305f, 0.121f, 4f, 0.1296f, 0.1299f, 2f }, SprocketLine = 0.040f, Tip = 0.021f,
                 RingEdge = 0.171f, InnerEnd = 0.198f, HubFace = 0.100f, FewestTeeth = MinTeeth, Hang = 2f
             },
             // Ridges slant across these links, so one stretch reaches from the guide to the tooth holes.
@@ -129,9 +131,16 @@ namespace Tracks
             // The hinge bars and the plate's ends beside the rails grow; the rails and their bolts keep their size.
             [SprocketStyle.BritishWwi] = new Shape
             {
-                Link = "british_wwi", Sprocket = "british_wwi_sprocket_", Shoe = 0.190f, Connector = 0.190f, OnePin = true, WheelSide = 0.026f, Thickness = 0.088f,
+                Link = "british_wwi", Sprocket = "british_wwi_sprocket_", Shoe = 0.190f, Connector = 0.190f, OnePin = true, WheelSide = 0.029f, Thickness = 0.091f,
                 Width = 0.520f, Narrowest = 0.460f, Tooth = 0.085f, Grow = new[] { 0.02f, 0.07f, 1f, 0.19f, 0.255f, 1f }, SprocketLine = 0.020f, Tip = 0.034f,
-                RingEdge = 0.0975f, InnerEnd = 0.272f, HubFace = 0.033f, FewestTeeth = FewestLong, Hang = 0.7f
+                RingEdge = 0.0975f, InnerEnd = 0.272f, HubFace = 0.033f, FewestTeeth = FewestLong, Hang = 0.7f, Rail = new[] { 0.104f, 0.154f }
+            },
+            // The ribbed link's ground side without knuckles, hung below two rails that carry the hinges. It widens as the ribbed one does.
+            [SprocketStyle.BritishRail] = new Shape
+            {
+                Link = "british_rail", Sprocket = "british_rail_sprocket_", Shoe = 0.122f, Connector = 0.122f, OnePin = true, WheelSide = 0.029f, Thickness = 0.1095f,
+                Width = 0.440f, Narrowest = 0.420f, Tooth = 0.114f, Grow = new[] { 0.0379f, 0.0381f, 0.5f, 0.0984f, 0.0986f, 0.5f }, SprocketLine = 0.055f, Tip = 0.0625f,
+                RingEdge = 0.1265f, InnerEnd = 0.232f, HubFace = 0.066f, FewestTeeth = MinTeeth, Hang = 2.5f, Rail = new[] { 0.058f, 0.088f }
             }
         };
 
@@ -140,6 +149,7 @@ namespace Tracks
         public readonly SprocketStyle Style;
         public readonly int Teeth;
         public readonly float Width, Scale;
+        public readonly float StandOff;                // m, more room between the hull and the track; scale doesn't change it
 
         public readonly float Shoe, Connector;         // pin spacings
         public readonly float WheelSide, Thickness;    // pin line to the face the wheels run on, and from there to the ground face
@@ -151,20 +161,24 @@ namespace Tracks
         public readonly float RingHalfWidth;           // outer faces of the two toothed rings
         public readonly float MountX, EngineX;         // the inner end, bolt heads included, and the hub's inner face, reached through the open drum
 
+        public readonly float RailIn, RailOut;         // the rails for flanged wheels, from the middle
+        public bool HasRails => shape.Rail != null;
+
         private readonly Shape shape;
+        private readonly float reach;                  // m, how much longer the drum is for it
         private readonly float side, inner, rings;     // what the width adds on each side, how much of it between the wheel's two lines, and how much at the toothed rings
         private float mass, inertia;
         internal readonly Dictionary<string, float> LinkMasses = new Dictionary<string, float>();     // kg, by model
 
-        private static readonly Dictionary<(SprocketStyle, int, float, float), TrackSize> sizes = new Dictionary<(SprocketStyle, int, float, float), TrackSize>();
+        private static readonly Dictionary<(SprocketStyle, int, float, float, float), TrackSize> sizes = new Dictionary<(SprocketStyle, int, float, float, float), TrackSize>();
 
         // Sizes are shared: the same settings always give the same object.
-        public static TrackSize Get(SprocketStyle style, int teeth, float width, float scale)
+        public static TrackSize Get(SprocketStyle style, int teeth, float width, float scale, float standOff = 0f)
         {
             Shape shape = shapes[style];
             width = Mathf.Max(width, shape.Narrowest);
-            var key = (style, Mathf.Clamp(teeth, shape.FewestTeeth, MaxTeeth), Mathf.Round(width * 1000f) / 1000f, Mathf.Round(scale * 1000f) / 1000f);
-            if (!sizes.TryGetValue(key, out TrackSize size)) sizes[key] = size = new TrackSize(key.Item1, key.Item2, key.Item3, key.Item4);
+            var key = (style, Mathf.Clamp(teeth, shape.FewestTeeth, MaxTeeth), Mathf.Round(width * 1000f) / 1000f, Mathf.Round(scale * 1000f) / 1000f, Mathf.Round(standOff * 1000f) / 1000f);
+            if (!sizes.TryGetValue(key, out TrackSize size)) sizes[key] = size = new TrackSize(key.Item1, key.Item2, key.Item3, key.Item4, key.Item5);
             return size;
         }
 
@@ -172,7 +186,7 @@ namespace Tracks
         public static float NarrowestWidth(SprocketStyle style) { return shapes[style].Narrowest; }
         public static int FewestTeeth(SprocketStyle style) { return shapes[style].FewestTeeth; }
 
-        private TrackSize(SprocketStyle style, int teeth, float width, float scale)
+        private TrackSize(SprocketStyle style, int teeth, float width, float scale, float standOff)
         {
             Style = style;
             shape = shapes[style];
@@ -180,6 +194,7 @@ namespace Tracks
             Teeth = teeth;
             Width = width;
             Scale = scale;
+            StandOff = standOff;
             side = (width - shape.Width) / 2f;
             inner = side * shape.InnerShare;
             rings = Grown(shape.Tooth);
@@ -195,7 +210,10 @@ namespace Tracks
             PinRadius = pins * scale;
             TipRadius = ((shape.OnePin ? Mathf.Sqrt(pins * pins - shape.Shoe * shape.Shoe / 4f) : pins) + shape.Tip) * scale;
             RingHalfWidth = (shape.RingEdge + rings) * scale;
-            MountX = -(shape.InnerEnd + side) * scale;
+            // The same room as on the bogies, so that both line up with the same settings.
+            reach = Mathf.Max(0f, HalfWidth + BogieShape.MountRoom + standOff - (shape.InnerEnd + side) * scale);
+            if (HasRails) (RailIn, RailOut) = ((shape.Rail[0] + Grown(shape.Rail[0])) * scale, (shape.Rail[1] + Grown(shape.Rail[1])) * scale);
+            MountX = -(shape.InnerEnd + side) * scale - reach;
             EngineX = (shape.HubFace + rings) * scale;
         }
 
@@ -223,11 +241,12 @@ namespace Tracks
         public Vector3[] SizeSprocket(Vector3[] points)
         {
             Vector3[] sized = new Vector3[points.Length];
+            float pipe = PinRadius / Scale - shape.HullPipe;
             for (int i = 0; i < points.Length; i++)
             {
                 Vector3 p = points[i];
                 float away = Mathf.Abs(p.x);
-                if (p.x < -shape.RingEdge - 0.005f) p.x -= side;
+                if (p.x < -shape.RingEdge - 0.005f && (shape.HullPipe == 0f || p.y * p.y + p.z * p.z < pipe * pipe)) p.x -= side + reach / Scale;
                 else if (away > shape.SprocketLine) p.x += Mathf.Sign(p.x) * (away > shape.OuterLine ? rings : inner);
                 sized[i] = p * Scale;
             }

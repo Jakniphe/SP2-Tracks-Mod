@@ -13,6 +13,7 @@ namespace Tracks
     internal sealed class Track
     {
         private const float SettleTime = 1.5f;                    // seconds
+        private const float RunDown = 1.5f;                       // seconds, for a return roller the track has left
         private const float LostDistance = 0.75f;                 // a wheel this far from its place has come off
 
         private sealed class Runner
@@ -24,10 +25,24 @@ namespace Tracks
             public Vector3 Forward, Side;           // along the ground, in the world
             public float Grip, SideGrip, Stiffness, SideStiffness;   // the wheel's own, for when it leaves the track
             public bool Carried;
+            public bool Loose;                      // no longer joined to the sprocket through the craft's parts
+            public bool Beside;                     // on one axle with a chosen wheel, which shapes the track for both
             public float Stop;                      // N, the bump stop's push
+            public float Wrapped;                   // 0: rolls along the track, 1: the links lie round it and turn with it
+            public float Laid;                      // N, the track that lies on the ground here: the hull doesn't carry it
         }
 
-        private const float MostLoad = 4f;                        // for grip, compared with what the game rates the wheel for
+        // A bogie's return roller. It joins the track of the bogie's wheels by itself, holds up what comes down on it and turns with it.
+        private sealed class ReturnRoller
+        {
+            public BogieScript Bogie;
+            public Vector2 Rest;
+            public int Circle;                      // its place in the path, or -1 when it isn't in it
+            public float Speed;                     // degrees a second
+        }
+
+        private const float BesideDistance = 0.03f;               // m
+        private const float MostLoad = 8f;                        // for grip, compared with the weight on the wheel at rest
         private const int SolidSides = 32;                        // flat enough not to sink between the corners
         private const float OffRoadHold = 0.8f;                   // compared with road
         private const float ToGameForce = 0.01f;                  // the game's mass unit is 100 kg
@@ -35,6 +50,8 @@ namespace Tracks
         private readonly SprocketScript sprocket;
         private readonly TrackPath path = new TrackPath();
         private readonly List<Runner> runners = new List<Runner>();
+        private readonly List<ReturnRoller> rollers = new List<ReturnRoller>();
+        private float rolledAngle = float.NaN;
         private readonly List<TrackPath.Wheel> circles = new List<TrackPath.Wheel>(), drawn = new List<TrackPath.Wheel>();
         private readonly LinkSet shoes, connectors;
         private readonly TrackSkin nearLinks, farLinks;           // in flight
@@ -94,8 +111,11 @@ namespace Tracks
         {
             if (wheel == null || wheel.Wheel == null) return false;
             if (Mathf.Abs(Vector3.Dot(sprocket.transform.right, wheel.transform.right)) < 0.95f) return false;
-            return Mathf.Abs(sprocket.transform.InverseTransformPoint(Hub(wheel)).x) <= sprocket.Data.Size.HalfWidth + wheel.Wheel.TotalWidth / 2f;
+            return Mathf.Abs(sprocket.transform.InverseTransformPoint(Hub(wheel)).x) <= sprocket.Data.Size.HalfWidth + wheel.Wheel.TotalWidth * FlangedWheel.Scale(wheel.PartScript.Part).x / 2f;
         }
+
+        // Of the tread as it is seen, on a wheel scaled in the craft file too.
+        internal static float Radius(JWheelScript wheel) { return wheel.WheelRadius * FlangedWheel.Scale(wheel.PartScript.Part).y; }
 
         private Vector2 InPlane(JWheelScript wheel)
         {
@@ -123,8 +143,82 @@ namespace Tracks
                 JWheelScript wheel = part != null ? part.GetModifier<JWheelScript>() : null;
                 if (wheel != null && (!flying || LinesUp(sprocket, wheel))) runners.Add(new Runner { Wheel = wheel, Touch = chosen.Touch, Rest = InPlane(wheel), Contact = new TrackGrip.Contact() });
             }
+            if (flying) AddBeside(assembly);
             foreach (Runner runner in runners) Grip.Contacts.Add(runner.Contact);
             raised = false;
+            FindRollers();
+        }
+
+        // A wheel under the track next to a chosen one, as on the HVSS bogie, stands on the same links. It belongs to the track too, or its own tyre would grip the ground.
+        private void AddBeside(Assembly assembly)
+        {
+            HashSet<int> taken = new HashSet<int>();
+            foreach (PartData part in assembly.Parts)
+            {
+                SprocketData other = part.GetModifier<SprocketData>();
+                if (other != null) foreach (TrackWheel wheel in other.Wheels) taken.Add(wheel.Id);
+            }
+            Quaternion back = Quaternion.Inverse(Quaternion.Euler(sprocket.PartScript.Part.Rotation));
+            List<Runner> chosen = new List<Runner>(runners);
+            string joined = "";
+            foreach (PartData part in assembly.Parts)
+            {
+                JWheelScript wheel = part.PartScript != null ? part.PartScript.GetModifier<JWheelScript>() : null;
+                if (wheel == null || taken.Contains(part.Id) || !LinesUp(sprocket, wheel)) continue;
+                Runner next = chosen.Find(r => SameAxle(back * (part.Position - r.Wheel.PartScript.Part.Position)));
+                if (next == null) continue;
+                runners.Add(new Runner { Wheel = wheel, Touch = next.Touch, Rest = InPlane(wheel), Contact = new TrackGrip.Contact(), Beside = true });
+                joined += " #" + part.Id;
+            }
+            if (joined != "") TracksPlugin.Log.LogInfo("Track of sprocket #" + sprocket.PartScript.Part.Id + " also carries the wheels beside its own:" + joined);
+        }
+
+        // From one wheel to the other, with X along the sprocket's axle.
+        internal static bool SameAxle(Vector3 apart) { return new Vector2(apart.y, apart.z).sqrMagnitude <= BesideDistance * BesideDistance; }
+
+        private void FindRollers()
+        {
+            rollers.Clear();
+            foreach (Runner runner in runners)
+            {
+                if (runner.Wheel == null) continue;
+                BogieScript bogie = BogieData.Under(runner.Wheel.PartScript.Part)?.Script;
+                if (bogie == null || !bogie.Data.HasRoller || rollers.Exists(r => r.Bogie == bogie)) continue;
+                if (Mathf.Abs(Vector3.Dot(sprocket.transform.right, bogie.transform.right)) < 0.95f) continue;
+                Vector3 hub = sprocket.transform.InverseTransformPoint(bogie.RollerCentre);
+                if (Mathf.Abs(hub.x) <= size.HalfWidth + bogie.Data.RollerHalf) rollers.Add(new ReturnRoller { Bogie = bogie, Rest = new Vector2(hub.z, hub.y) });
+            }
+        }
+
+        private void AddRollers(bool flying)
+        {
+            if (!flying) FindRollers();         // bogies move, and their rollers come and go
+            foreach (ReturnRoller roller in rollers)
+            {
+                roller.Circle = -1;
+                if (roller.Bogie == null || roller.Bogie.PartScript.Aircraft != sprocket.PartScript.Aircraft) continue;
+                Vector3 hub = sprocket.transform.InverseTransformPoint(roller.Bogie.RollerCentre);
+                Vector2 centre = new Vector2(hub.z, hub.y);
+                if ((centre - roller.Rest).sqrMagnitude > LostDistance * LostDistance) continue;
+                roller.Circle = circles.Count;
+                circles.Add(new TrackPath.Wheel { Centre = centre, Radius = roller.Bogie.Data.RollerRadius + size.WheelSide, Touch = TrackPath.Sides.Rest });
+            }
+        }
+
+        // They turn at the track's speed while it lies on them, and run down by themselves when it lifts off. Angle is the sprocket's.
+        private void TurnRollers(float angle)
+        {
+            float moved = float.IsNaN(rolledAngle) ? 0f : Mathf.DeltaAngle(rolledAngle * Mathf.Rad2Deg, angle * Mathf.Rad2Deg) * size.PinRadius, time = Time.deltaTime;
+            rolledAngle = angle;
+            if (time <= 0f) return;
+            foreach (ReturnRoller roller in rollers)
+            {
+                if (roller.Bogie == null) continue;
+                if (roller.Circle >= 0 && path.Carries(roller.Circle))
+                    roller.Speed = moved / RollingRadius(roller.Bogie.Data.RollerRadius, size.WheelSide, path.Wraps(roller.Circle)) / time * Mathf.Sign(Vector3.Dot(sprocket.transform.right, roller.Bogie.transform.right));
+                else roller.Speed *= Mathf.Exp(-time / RunDown);
+                if (Mathf.Abs(roller.Speed) > 0.5f) roller.Bogie.TurnRoller(roller.Speed * time);
+            }
         }
 
         public void Update(float angle)
@@ -142,11 +236,13 @@ namespace Tracks
             circles.Add(new TrackPath.Wheel { Radius = size.PinRadius });
             foreach (Runner runner in runners)
             {
+                if (runner.Beside) continue;
                 if (flying ? !IsOn(runner) : runner.Wheel == null || !LinesUp(sprocket, runner.Wheel)) continue;
                 Vector2 centre = InPlane(runner.Wheel);
-                circles.Add(new TrackPath.Wheel { Centre = centre, Radius = runner.Wheel.WheelRadius + size.WheelSide, Touch = runner.Touch });
+                circles.Add(new TrackPath.Wheel { Centre = centre, Radius = Radius(runner.Wheel) + size.WheelSide, Touch = runner.Touch });
             }
 
+            AddRollers(flying);
             if (flying && sprocket.Data.Slack > 0f) sway.Step(Time.deltaTime, path.Depth);
             float slack = Slack(flying);
             if (Changed(angle) || Mathf.Abs(slack - drawnSlack) > 0.005f * slack || Mathf.Abs(sway.Pull - drawnPull) > 1e-3f)
@@ -169,6 +265,7 @@ namespace Tracks
                     path.Lay(repeats, size.Shoe, size.Connector);
                     Place();
                     if (flying) motion.Frame(path.Pins, repeats);
+                    FindWrapped();
                 }
                 else
                 {
@@ -177,6 +274,7 @@ namespace Tracks
                     bones = new Transform[0];
                 }
             }
+            if (flying) TurnRollers(angle);
             if (nearLinks == null)
             {
                 shoes.CopyPaint();
@@ -184,6 +282,23 @@ namespace Tracks
             }
             else Draw();
         }
+
+        // Wheels on one axle turn alike.
+        private void FindWrapped()
+        {
+            foreach (Runner runner in runners)
+            {
+                if (runner.Wheel == null) continue;
+                Vector2 centre = InPlane(runner.Wheel);
+                int circle = 0;
+                for (int i = 1; i < circles.Count; i++)
+                    if (circle == 0 || (circles[i].Centre - centre).sqrMagnitude < (circles[circle].Centre - centre).sqrMagnitude) circle = i;
+                if (circle > 0) runner.Wrapped = path.Wraps(circle);
+            }
+        }
+
+        // The track moves as fast as its pins. Where it is straight, so does the side the wheels touch; round a wheel that side is slower.
+        internal static float RollingRadius(float radius, float wheelSide, float wrapped) { return radius + wheelSide * wrapped; }
 
         // For the log.
         private string Springs()
@@ -237,7 +352,7 @@ namespace Tracks
 
         private bool IsOn(Runner runner)
         {
-            return runner.Wheel != null && runner.Wheel.PartScript.Aircraft == sprocket.PartScript.Aircraft
+            return runner.Wheel != null && !runner.Loose && runner.Wheel.PartScript.Aircraft == sprocket.PartScript.Aircraft
                 && (InPlane(runner.Wheel) - runner.Rest).sqrMagnitude <= LostDistance * LostDistance;
         }
 
@@ -309,16 +424,15 @@ namespace Tracks
                 if (wheel == null) continue;
                 if (!IsOn(runner))
                 {
-                    if (!runner.Carried) continue;
-                    runner.Carried = false;
-                    runner.Wheel.SuppressSteering = false;
-                    wheel.LongitudinalFrictionGrip = runner.Grip;
-                    wheel.LateralFrictionGrip = runner.SideGrip;
-                    wheel.LongitudinalFrictionStiffness = runner.Stiffness;
-                    wheel.LateralFrictionStiffness = runner.SideStiffness;
+                    LetGo(runner);
                     continue;
                 }
-                runner.Carried = true;
+                if (!runner.Carried)
+                {
+                    runner.Carried = true;
+                    LostWheel.Watch(wheel);
+                    if (raised && !Mathf.Approximately(wheel.Radius, Radius(runner.Wheel) + size.Thickness)) raised = false;    // it is back on the track
+                }
                 runner.Wheel.SuppressSteering = true;
                 // The wheel gets its own values again whenever the ground under it changes.
                 if (wheel.LongitudinalFrictionStiffness > 0f)
@@ -332,8 +446,50 @@ namespace Tracks
                 wheel.LongitudinalFrictionStiffness = wheel.LateralFrictionStiffness = 0f;
                 wheel.BrakeTorque = 0f;
                 float turning = Vector3.Dot(wheel.transform.right, sprocket.transform.right * side) < 0f ? -1f : 1f;
-                wheel.wheel.angularVelocity = turning * belt / (runner.Wheel.WheelRadius + size.WheelSide);
+                wheel.wheel.angularVelocity = turning * belt / RollingRadius(Radius(runner.Wheel), size.WheelSide, runner.Wrapped);
             }
+        }
+
+        // The wheel rolls on its own tyre again, as fast as it moves over the ground.
+        private void LetGo(Runner runner)
+        {
+            if (!runner.Carried) return;
+            runner.Carried = false;
+            runner.Contact.Touching = false;
+            WheelController wheel = runner.Wheel != null ? runner.Wheel.WheelCollider : null;
+            if (wheel == null) return;
+            runner.Wheel.SuppressSteering = false;
+            wheel.LongitudinalFrictionGrip = runner.Grip;
+            wheel.LateralFrictionGrip = runner.SideGrip;
+            wheel.LongitudinalFrictionStiffness = runner.Stiffness;
+            wheel.LateralFrictionStiffness = runner.SideStiffness;
+            Resize(runner, Radius(runner.Wheel));
+            wheel.wheel.angularVelocity = wheel.enabled && wheel.IsGrounded ? wheel.LongitudinalSpeed / Radius(runner.Wheel) : 0f;
+            TracksPlugin.Log.LogInfo("Wheel #" + runner.Wheel.PartScript.Part.Id + " is off the track of sprocket #" + sprocket.PartScript.Part.Id);
+        }
+
+        // The sprocket is destroyed or switched off.
+        public void LetGo()
+        {
+            foreach (Runner runner in runners) LetGo(runner);
+            foreach (Runner runner in runners) runner.Contact.Touching = false;
+            Grip.Length = 0f;
+            raised = false;
+            if (sprocket.PartScript.Aircraft != null) TankWeight.Lies(sprocket.PartScript.Aircraft, this, 0f);
+        }
+
+        // After parts broke off: a track only drives and holds wheels on the same piece of the craft as its sprocket.
+        public void FindLoose()
+        {
+            List<PartData> joined = new List<PartData>();
+            PartGraph.GetConnectedParts(sprocket.PartScript.Part, false, joined);
+            HashSet<PartData> parts = new HashSet<PartData>(joined);
+            foreach (Runner runner in runners)
+            {
+                runner.Loose = runner.Wheel == null || !runner.Wheel.isActiveAndEnabled || !parts.Contains(runner.Wheel.PartScript.Part);
+                if (runner.Loose) LetGo(runner);
+            }
+            rollers.RemoveAll(r => r.Bogie == null || !r.Bogie.isActiveAndEnabled || !parts.Contains(r.Bogie.PartScript.Part));
         }
 
         private void FeelSway(float belt, float side)
@@ -393,7 +549,7 @@ namespace Tracks
             {
                 TrackGrip.Contact contact = runner.Contact;
                 contact.Touching = false;
-                runner.Stop = 0f;
+                runner.Stop = runner.Laid = 0f;
                 WheelController wheel = runner.Wheel != null ? runner.Wheel.WheelCollider : null;
                 if (wheel == null || !wheel.enabled || !wheel.IsGrounded || hull == null || !IsOn(runner)) continue;
                 if (wheel.SpringMaxLength <= 0f && !TankWeight.Stands(runner.Wheel)) continue;
@@ -405,13 +561,14 @@ namespace Tracks
                 Rigidbody under = wheel.HitCollider != null ? wheel.HitCollider.attachedRigidbody : null;
                 Vector3 speed = hull.GetPointVelocity(point) - (under != null ? under.GetPointVelocity(point) : Vector3.zero);
                 contact.Speed = new Vector2(Vector3.Dot(speed, runner.Forward), Vector3.Dot(speed, runner.Side));
+                contact.Slope = runner.Forward.y / Mathf.Max(0.2f, normal.y);
                 contact.Hold = runner.Wheel.IsOffroad ? OffRoadHold : 1f;
                 contact.Load = wheel.SpringMaxLength > 0f ? wheel.Load : TankWeight.OnRigidWheel(runner.Wheel) * Mathf.Max(0f, normal.y);
                 if (wheel.SpringMaxLength > 0f)
                 {
                     float deep = wheel.SpringLength > 0f ? 0f : wheel.Radius - Vector3.Dot(wheel.WheelPosition - point, normal);
-                    runner.Stop = BumpStop.Force(BumpStop.Squeeze(wheel.SpringLength, wheel.SpringMaxLength, deep), -Vector3.Dot(speed, normal), wheel.MaxLoad / (2f * 9.81f), Time.fixedDeltaTime, Grip.Firmness);
-                    contact.Load = Mathf.Min(contact.Load + runner.Stop, MostLoad * wheel.MaxLoad);
+                    runner.Stop = BumpStop.Force(BumpStop.Squeeze(wheel.SpringLength, wheel.SpringMaxLength, deep), -Vector3.Dot(speed, normal), TankWeight.AtRest(runner.Wheel) / 9.81f, Time.fixedDeltaTime, Grip.Firmness);
+                    contact.Load = Mathf.Min(contact.Load + runner.Stop, MostLoad * TankWeight.AtRest(runner.Wheel));
                 }
                 carried += contact.Load / 9.81f;
                 answers = Mathf.Min(answers, MassAt(hull, point, runner.Forward), MassAt(hull, point, runner.Side));
@@ -419,6 +576,19 @@ namespace Tracks
                 first = Mathf.Min(first, place);
                 last = Mathf.Max(last, place);
             }
+            int standing = 0;
+            float laid = 0f, perMetre = TrackMass.PerMetre(size, Shoe, sprocket.Data.Connector);
+            foreach (Runner runner in runners) if (runner.Contact.Touching) standing++;
+            foreach (Runner runner in runners)
+            {
+                // A wheel without suspension carries its share of the whole craft, the track included.
+                if (!runner.Contact.Touching || runner.Wheel.WheelCollider.SpringMaxLength <= 0f) continue;
+                runner.Laid = TrackMass.Laid(perMetre, last - first, standing, runner.Wheel.WheelCollider.Load, runner.Wheel.WheelCollider.HitNormal.y);
+                runner.Contact.Load += runner.Laid;
+                laid += runner.Laid;
+            }
+            carried += laid / 9.81f;
+            if (hull != null) TankWeight.Lies(sprocket.PartScript.Aircraft, this, laid);
             Grip.Length = last >= first ? last - first + size.Shoe + size.Connector : 0f;
             Grip.Width = size.HalfWidth * 2f;
             Grip.Firmness = TrackGrip.FirmnessFor(answers, carried);
@@ -448,7 +618,7 @@ namespace Tracks
                 TrackGrip.Contact contact = runner.Contact;
                 if (!contact.Touching) continue;
                 WheelController wheel = runner.Wheel.WheelCollider;
-                Vector3 force = (runner.Forward * contact.Force.x + runner.Side * contact.Force.y + runner.Wheel.WheelCollider.HitNormal * runner.Stop) * ToGameForce;
+                Vector3 force = (runner.Forward * contact.Force.x + runner.Side * contact.Force.y + runner.Wheel.WheelCollider.HitNormal * (runner.Stop + runner.Laid)) * ToGameForce;
                 all += runner.Forward * contact.Force.x / 1000f + runner.Side * contact.Force.y / 1000f;
                 stops += runner.Stop / 1000f;
                 hull.AddForceAtPosition(force, wheel.HitPoint);
@@ -458,10 +628,10 @@ namespace Tracks
             jolts.Pushed(all, stops);
             if (reported || Grip.Length <= 0f) return;
             reported = true;
-            float load = 0f;
-            foreach (TrackGrip.Contact contact in Grip.Contacts) if (contact.Touching) load += contact.Load;
+            float load = 0f, laid = 0f;
+            foreach (Runner runner in runners) if (runner.Contact.Touching) { load += runner.Contact.Load; laid += runner.Laid; }
             TracksPlugin.Log.LogInfo("Track of sprocket #" + sprocket.PartScript.Part.Id + " is on the ground: " + Grip.Length.ToString("0.0") + " m, friction "
-                + Grip.Friction.ToString("0.00") + ", carrying " + (load / 9.81f).ToString("n0") + " kg");
+                + Grip.Friction.ToString("0.00") + ", carrying " + (load / 9.81f).ToString("n0") + " kg, " + (laid / 9.81f).ToString("n0") + " kg of it track on the ground");
         }
 
         // The wheels stand on the track, not on the ground.
@@ -472,19 +642,24 @@ namespace Tracks
             foreach (Runner runner in runners)
             {
                 WheelController wheel = runner.Wheel != null ? runner.Wheel.WheelCollider : null;
-                if (wheel == null) continue;
-                MeshCollider solid = wheel.wheel.meshCollider;
-                if (solid == null) { raised = false; continue; }   // the wheel hasn't started yet
-                float radius = runner.Wheel.WheelRadius + size.Thickness;
-                if (Mathf.Approximately(wheel.Radius, radius)) continue;
-                wheel.Radius = radius;
-                if (wheel.SpringMaxLength > 0f) continue;          // has a bump stop
-                // A wheel without suspension stands on its solid shape, which includes the track.
-                Mesh old = solid.sharedMesh;
-                solid.sharedMesh = WheelControllerUtility.CreateCylinderMesh(SolidSides, wheel.Width * 1.05f, radius);
-                Object.Destroy(old);
+                if (wheel == null || !IsOn(runner)) continue;
+                if (wheel.wheel.meshCollider == null) { raised = false; continue; }   // the wheel hasn't started yet
+                Resize(runner, Radius(runner.Wheel) + size.Thickness);
             }
             if (raised) Separate();
+        }
+
+        private static void Resize(Runner runner, float radius)
+        {
+            WheelController wheel = runner.Wheel.WheelCollider;
+            if (Mathf.Approximately(wheel.Radius, radius)) return;
+            wheel.Radius = radius;
+            MeshCollider solid = wheel.wheel.meshCollider;
+            if (wheel.SpringMaxLength > 0f || solid == null) return;       // has a bump stop
+            // A wheel without suspension stands on its solid shape, which includes the track.
+            Mesh old = solid.sharedMesh;
+            solid.sharedMesh = WheelControllerUtility.CreateCylinderMesh(SolidSides, wheel.Width * 1.05f, radius / FlangedWheel.Scale(runner.Wheel.PartScript.Part).y);      // its object has the scale
+            Object.Destroy(old);
         }
 
         // With the track under them, wheels that stand close together overlap. They don't push each other away, nor take each other or the hull for ground.

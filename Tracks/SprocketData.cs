@@ -24,11 +24,15 @@ namespace Tracks
     }
 
     // A sprocket with one of its tracks, as saved in the craft file.
-    public enum SprocketStyle { American, Czechoslovak, GermanLight, GermanHeavy, FrenchLight, FrenchHeavy, FrenchPostwar, RussianLight, RussianNotched, RussianMedium, RussianHeavy, British, BritishInfantry, BritishWwi, AmericanE8 }
+    public enum SprocketStyle { American, Czechoslovak, GermanLight, GermanHeavy, FrenchLight, FrenchHeavy, FrenchPostwar, RussianLight, RussianNotched, RussianMedium, RussianHeavy, British, BritishInfantry, BritishWwi, AmericanE8, BritishRail }
 
     public enum Country { American, German, Czechoslovak, French, Russian, British }
 
-    public enum GuideCount { [Description("Double Guides")] Double, [Description("Single Guide")] Single, [Description("E8 Steel")] E8 }
+    public enum AmericanTrack { Rubber, [Description("E8 Steel")] E8 }
+
+    public enum GuideCount { Double, Single }
+
+    public enum RibbedGuides { Single, Rail }
 
     public enum TrackWeight { Light, Heavy }
 
@@ -44,10 +48,11 @@ namespace Tracks
     [PartModifierDesignerHeader("Track Sprocket")]
     public class SprocketData : PartModifierData, IModifierWithOutputs, IPartIDChangedListener
     {
-        private const float MinRussianWidth = 0.24f, MinBritishWidth = 0.42f, MinInfantryWidth = 0.54f, MinWwiWidth = 0.46f, MinFrenchWidth = 0.35f, MinWidth = 0.385f, MaxWidth = 0.805f, MinScale = 0.5f, MaxScale = 1.5f;
+        private const float MinRussianWidth = 0.24f, MinBritishWidth = 0.42f, MinInfantryWidth = 0.54f, MinWwiWidth = 0.46f, MinFrenchWidth = 0.35f, MinWidth = 0.385f, MaxWidth = 1f, MinScale = 0.5f, MaxScale = 3f, MostScale = 10f, MostWidth = 3f, MostStandOff = 3f;     // the last three only by the part's own scale
         private const float MaxSlack = 0.4f;
+        private const float MinTurn = 10f, MaxTurn = 90f, StandardTurn = 60f;       // degrees a second
         private const int MinSteelTeeth = 12;
-        private const float MinBrake = 5000f, MaxBrake = 150000f, BrakeStep = 5000f;
+        private const float MinBrake = 5000f, MaxBrake = 150000f, MostBrake = 1e8f, BrakeStep = 5000f;
 
         [DesignerPropertySlider(MinBrake, MaxBrake, 30, Label = "Brake Torque", Order = 10, Tooltip = "The most the sprocket's brake can hold, with the Brake input all the way on. Steering has a brake of its own.")]
         private float _brakeTorque = 40000f;
@@ -55,23 +60,32 @@ namespace Tracks
         [DesignerPropertyToggleButton(Label = "Steering", Order = 9, Tooltip = "Brake: Turn alone swings the craft round one held track. Neutral: Turn alone drives the tracks against each other and spins the craft on the spot. With throttle both turn the same way. Neutral needs a gearbox, and the same setting on both sides.")]
         private SteeringKind _steering = SteeringKind.Brake;
 
+        [DesignerPropertySlider(MinTurn, MaxTurn, 17, Label = "Turn Speed", Order = 10, Tooltip = "How fast the craft turns with the Turn input all the way on. The engine has to be strong enough for it, and at speed the ground's grip sets the limit. Both sprockets need the same.")]
+        private float _turnSpeed = StandardTurn;
+
         [DesignerPropertyToggleButton(Label = "Style", Order = 2, Header = "Style", Tooltip = "The country the sprocket and its tracks look like. American: a toothed plate with a wavy opening, bolted onto a bowl-shaped hub, for rubber or steel links. German: eight open spokes and a domed hub, for steel links. Czechoslovak: a dished plate with round holes, for steel links with one guide in the middle. French: a closed riveted disc and a bolted cap. Russian: a cast wheel with thick ribs, for steel links with one or two guides. British: a flat rim that steps down into a bowl, and a ring of small bolts, for steel links with one guide.")]
         private Country _country = Country.American;
 
-        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Double Guides: the wheels run between two guides on each link. Single Guide: one guide in the middle, for wheels in pairs with a gap between them. E8 Steel: broad steel links in two halves with a zigzag ridge and one guide in the middle, as on the M4A3E8 Sherman.")]
+        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Rubber: shoes with rubber pads, as on most Shermans. E8 Steel: broad steel links in two halves with a zigzag ridge and one guide in the middle, as on the M4A3E8 Sherman.")]
+        private AmericanTrack _american = AmericanTrack.Rubber;
+
+        [DesignerPropertyToggleButton(Label = "Guides", Order = 4, Tooltip = "Double: the wheels run between two guides on each link. Single: one guide in the middle, for wheels in pairs with a gap between them.")]
         private GuideCount _guides = GuideCount.Double;
 
-        [DesignerPropertyToggleButton(Label = "Track", Order = 4, Tooltip = "Light: a narrow open link with one guide, as on early Panzers. Heavy: a broad link with two guides, as on the Panther and Tiger.")]
+        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Light: a narrow open link with one guide, as on early Panzers. Heavy: a broad link with two guides, as on the Panther and Tiger.")]
         private TrackWeight _weight = TrackWeight.Light;
 
-        [DesignerPropertyToggleButton(Label = "Track", Order = 4, Tooltip = "Light: short steel links with one zigzag bar and one guide, as on the Somua S35. Heavy: a broad ridge on each link and two guides, as on the Char B1; Scale 140% gives its real size. Postwar: a rubber pad between two steel bars and two guides, as on the AMX-13 and AMX-30.")]
+        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Light: short steel links with one zigzag bar and one guide, as on the Somua S35. Heavy: a broad ridge on each link and two guides, as on the Char B1; Scale 140% gives its real size. Postwar: a rubber pad between two steel bars and two guides, as on the AMX-13 and AMX-30.")]
         private FrenchTrack _french = FrenchTrack.Light;
 
-        [DesignerPropertyToggleButton(Label = "Track", Order = 4, Tooltip = "Light: long flat plates, as on the BT-2, on a wheel with rollers that push the guides. Light Notched: shorter flat plates with a notch in each side for a toothed wheel. Medium: a cast waffle pattern, in the manner of the T-34. Heavy: broad links with two ridged halves side by side and two guides.")]
+        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Light: long flat plates, as on the BT-2, on a wheel with rollers that push the guides. Light Notched: shorter flat plates with a notch in each side for a toothed wheel. Medium: a cast waffle pattern, in the manner of the T-34. Heavy: broad links with two ridged halves side by side and two guides.")]
         private RussianTrack _russian = RussianTrack.Light;
 
-        [DesignerPropertyToggleButton(Label = "Track", Order = 4, Tooltip = "Ribbed: short links with a round bar across and five ribs, in the manner of the Centurion and Crusader. Infantry: long broad links with one big flat shoe whose ends sweep up, in the manner of the Churchill. WWI: flat bolted plates with a low ridge front and back, on two rails, in the manner of the Mark I to V.")]
+        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Ribbed: short links with a round bar across and five ribs, in the manner of the Centurion and Crusader. Infantry: long broad links with one big flat shoe whose ends sweep up, in the manner of the Churchill. WWI: flat bolted plates with a low ridge front and back, on two rails, in the manner of the Mark I to V.")]
         private BritishTrack _british = BritishTrack.Ribbed;
+
+        [DesignerPropertyToggleButton(Label = "Guides", Order = 4, Tooltip = "Single: one guide in the middle, for wheels in pairs with a gap between them. Rail: flat plates that hang from two rails, for the flanged wheels of the Churchill Bogie.")]
+        private RibbedGuides _ribbedGuides = RibbedGuides.Single;
 
         [DesignerPropertySlider(TrackSize.MinTeeth, TrackSize.MaxTeeth, TrackSize.MaxTeeth - TrackSize.MinTeeth + 1, Label = "Teeth", Order = 5, Tooltip = "More teeth make a bigger sprocket. The links keep their size.")]
         private int _teeth = TrackSize.StandardTeeth;
@@ -86,31 +100,38 @@ namespace Tracks
         [DesignerPropertySlider(TrackSize.FewestLong, TrackSize.MaxTeeth, TrackSize.MaxTeeth - TrackSize.FewestLong + 1, Label = "Teeth", Order = 5, Tooltip = "More teeth make a bigger sprocket. The links keep their size.")]
         private int LongTeeth { get => _teeth; set => _teeth = value; }
 
-        [DesignerPropertySlider(MinWidth, MaxWidth, 43, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The room for wheels beside or between the guides grows with it.")]
+        [DesignerPropertySlider(MinWidth, MaxWidth, 124, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The room for wheels beside or between the guides grows with it.")]
         private float _width = TrackSize.StandardWidth;
 
-        [DesignerPropertySlider(0.45f, MaxWidth, 72, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket.")]
+        [DesignerPropertySlider(0.45f, MaxWidth, 111, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket.")]
         private float CzechoslovakWidth { get => _width; set => _width = value; }
 
-        [DesignerPropertySlider(0.65f, MaxWidth, 32, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The room for wheels beside or between the guides grows with it.")]
+        [DesignerPropertySlider(0.65f, MaxWidth, 71, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The room for wheels beside or between the guides grows with it.")]
         private float HeavyWidth { get => _width; set => _width = value; }
 
-        [DesignerPropertySlider(MinFrenchWidth, MaxWidth, 92, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. Between two guides, the room for wheels grows with it.")]
+        [DesignerPropertySlider(MinFrenchWidth, MaxWidth, 131, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. Between two guides, the room for wheels grows with it.")]
         private float FrenchWidth { get => _width; set => _width = value; }
 
-        [DesignerPropertySlider(MinRussianWidth, MaxWidth, 114, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket.")]
+        [DesignerPropertySlider(MinRussianWidth, MaxWidth, 153, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket.")]
         private float RussianWidth { get => _width; set => _width = value; }
 
-        [DesignerPropertySlider(MinBritishWidth, MaxWidth, 78, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The ribs stay evenly spaced.")]
+        [DesignerPropertySlider(MinBritishWidth, MaxWidth, 117, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The ribs stay evenly spaced.")]
         private float BritishWidth { get => _width; set => _width = value; }
 
-        [DesignerPropertySlider(MinInfantryWidth, MaxWidth, 54, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The knuckles grow evenly.")]
+        [DesignerPropertySlider(MinInfantryWidth, MaxWidth, 93, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The knuckles grow evenly.")]
         private float InfantryWidth { get => _width; set => _width = value; }
 
-        [DesignerPropertySlider(MinWwiWidth, MaxWidth, 70, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The rails move apart and the plates reach further out.")]
+        [DesignerPropertySlider(MinWwiWidth, MaxWidth, 109, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The rails move apart and the plates reach further out.")]
         private float WwiWidth { get => _width; set => _width = value; }
 
-        [DesignerPropertySlider(MinScale, MaxScale, 21, Label = "Scale", Order = 7, Tooltip = "Makes the links and the sprocket bigger or smaller as a whole.")]
+        // The bogies have the same setting.
+        internal const float MaxStandOff = 0.30f;
+        internal const int StandOffSteps = 61;
+
+        [DesignerPropertySlider(0f, MaxStandOff, StandOffSteps, Label = "Stand-off", Order = 6, Tooltip = "Pushes the sprocket and its track further out from the hull. Its flange stays on the hull. Bogies with the same Track Width and Stand-off line up with it.")]
+        private float _standOff;
+
+        [DesignerPropertySlider(MinScale, MaxScale, 51, Label = "Scale", Order = 7, Tooltip = "Makes the links and the sprocket bigger or smaller as a whole.")]
         private float _scale = 1f;
 
         [DesignerPropertySlider(0f, MaxSlack, 41, Exponent = 1.5f, Label = "Track Slack", Order = 8, Tooltip = "Extra track length. It hangs between the wheels, most in the longest gaps, and lies on wheels under it.")]
@@ -138,25 +159,25 @@ namespace Tracks
 
         private SprocketStyle Style
         {
-            get => _country == Country.American ? (_guides == GuideCount.E8 ? SprocketStyle.AmericanE8 : SprocketStyle.American) : _country == Country.Czechoslovak ? SprocketStyle.Czechoslovak :
+            get => _country == Country.American ? (_american == AmericanTrack.E8 ? SprocketStyle.AmericanE8 : SprocketStyle.American) : _country == Country.Czechoslovak ? SprocketStyle.Czechoslovak :
                 _country == Country.French ? SprocketStyle.FrenchLight + (int)_french :
                 _country == Country.Russian ? SprocketStyle.RussianLight + (int)_russian :
-                _country == Country.British ? SprocketStyle.British + (int)_british :
+                _country == Country.British ? (_british == BritishTrack.Ribbed && _ribbedGuides == RibbedGuides.Rail ? SprocketStyle.BritishRail : SprocketStyle.British + (int)_british) :
                 _weight == TrackWeight.Heavy ? SprocketStyle.GermanHeavy : SprocketStyle.GermanLight;
             set
             {
-                if (value == SprocketStyle.AmericanE8) _guides = GuideCount.E8;
-                else if (value == SprocketStyle.American && _guides == GuideCount.E8) _guides = GuideCount.Double;
+                _american = value == SprocketStyle.AmericanE8 ? AmericanTrack.E8 : AmericanTrack.Rubber;
                 _country = value == SprocketStyle.American || value == SprocketStyle.AmericanE8 ? Country.American : value == SprocketStyle.Czechoslovak ? Country.Czechoslovak : 
                     value >= SprocketStyle.British ? Country.British : value >= SprocketStyle.RussianLight ? Country.Russian : value >= SprocketStyle.FrenchLight ? Country.French : Country.German;
                 _weight = value == SprocketStyle.GermanHeavy ? TrackWeight.Heavy : TrackWeight.Light;
                 _french = _country == Country.French ? (FrenchTrack)(value - SprocketStyle.FrenchLight) : FrenchTrack.Light;
                 _russian = _country == Country.Russian ? (RussianTrack)(value - SprocketStyle.RussianLight) : RussianTrack.Light;
-                _british = _country == Country.British ? (BritishTrack)(value - SprocketStyle.British) : BritishTrack.Ribbed;
+                _ribbedGuides = value == SprocketStyle.BritishRail ? RibbedGuides.Rail : RibbedGuides.Single;
+                _british = _country == Country.British && value != SprocketStyle.BritishRail ? (BritishTrack)(value - SprocketStyle.British) : BritishTrack.Ribbed;
             }
         }
 
-        public TrackSize Size => TrackSize.Get(Style, _teeth, _width, _scale);
+        public TrackSize Size => TrackSize.Get(Style, _teeth, _width, _scale, _standOff);
 
         private bool OnePin => _country != Country.American;
 
@@ -166,12 +187,15 @@ namespace Tracks
         internal string Connector => Style == SprocketStyle.American ? "sherman_connector" : Size.SecondLinkModel;
         internal int[] ShoePaint => Rubber ? new[] { 3, 4, 5 } : new[] { 3, 5 };
         internal int[] ConnectorPaint => OnePin ? ShoePaint : new[] { 5 };
-        internal string Shoe => !OnePin && _guides == GuideCount.Single ? "sherman_shoe_one" : Size.LinkModel;
+        internal string Shoe => Style == SprocketStyle.American && _guides == GuideCount.Single ? "sherman_shoe_one" : Size.LinkModel;
 
         // Metres of track more than the tight track has.
         public float Slack => _slack * _scale;
 
         public float BrakeTorque => _brakeTorque;
+
+        // rad/s
+        public float TurnSpeed => _turnSpeed * Mathf.Deg2Rad;
 
         public bool Neutral => _steering == SteeringKind.Neutral;
 
@@ -193,10 +217,12 @@ namespace Tracks
             XElement state = base.GenerateStateXml();
             state.SetAttributeValue("brakeTorque", _brakeTorque);
             state.SetAttributeValue("steering", _steering);
+            state.SetAttributeValue("turnSpeed", _turnSpeed);
             state.SetAttributeValue("style", Style);
             state.SetAttributeValue("guides", _guides);
             state.SetAttributeValue("teeth", _teeth);
             state.SetAttributeValue("width", _width);
+            state.SetAttributeValue("standOff", _standOff);
             state.SetAttributeValue("scale", _scale);
             state.SetAttributeValue("slack", _slack);
             // "part ID" or "part ID:sides"
@@ -205,19 +231,39 @@ namespace Tracks
             return state;
         }
 
+        // A part scaled in the craft file only looks bigger. The track, its grip and the wheels on it go by these settings, so they take the scale over.
+        private void TakePartScale()
+        {
+            if (Part == null || !Part.PartScale.HasValue) return;
+            Vector3 scale = Part.PartScale.Value;
+            float across = Mathf.Abs(scale.x), round = (Mathf.Abs(scale.y) + Mathf.Abs(scale.z)) / 2f;
+            if (!(across > 0.01f && round > 0.01f)) return;
+            float hull = -Size.MountX * across;
+            _width = Mathf.Clamp(_width * across / round, MinRussianWidth, MostWidth);
+            KeepInRange();
+            _scale = Mathf.Clamp(_scale * round, MinScale, MostScale);
+            if (round > 1f) _brakeTorque = Mathf.Min(_brakeTorque * round * round * round, MostBrake);     // like the weight of a tank that much bigger
+            _standOff = Mathf.Clamp(hull - Size.HalfWidth - BogieShape.MountRoom, 0f, MostStandOff);     // its flange stays on the hull
+            Part.PartScale = null;
+            TracksPlugin.Log?.LogInfo("Sprocket #" + Part.Id + " was scaled in the craft file; its Scale is now " + (_scale * 100f).ToString("n0") + "%");
+        }
+
         public override void RestoreFromState(XElement stateElement, int craftXmlVersion)
         {
             base.RestoreFromState(stateElement, craftXmlVersion);
             float saved = (float?)stateElement.Attribute("brakeTorque") ?? _brakeTorque;
-            if (!float.IsNaN(saved)) _brakeTorque = Mathf.Clamp(saved, MinBrake, MaxBrake);
+            if (!float.IsNaN(saved)) _brakeTorque = Mathf.Clamp(saved, MinBrake, MostBrake);
 
             _steering = Chosen(stateElement, "steering", SteeringKind.Brake);
+            _turnSpeed = Restored(stateElement, "turnSpeed", StandardTurn, MinTurn, MaxTurn);
             _guides = Chosen(stateElement, "guides", GuideCount.Double);
             Style = Chosen(stateElement, "style", SprocketStyle.American);
             _teeth = Mathf.Clamp((int?)stateElement.Attribute("teeth") ?? TrackSize.StandardTeeth, TrackSize.FewestRollers, TrackSize.MaxTeeth);
-            _width = Restored(stateElement, "width", TrackSize.UsualWidth(Style), MinRussianWidth, MaxWidth);
+            _width = Restored(stateElement, "width", TrackSize.UsualWidth(Style), MinRussianWidth, MostWidth);
             KeepInRange();
-            _scale = Restored(stateElement, "scale", 1f, MinScale, MaxScale);
+            _scale = Restored(stateElement, "scale", 1f, MinScale, MostScale);
+            _standOff = Restored(stateElement, "standOff", 0f, 0f, MostStandOff);
+            TakePartScale();
             _slack = Restored(stateElement, "slack", 0f, 0f, MaxSlack);
             RecalculateMass(true);
 
@@ -280,8 +326,16 @@ namespace Tracks
                 JWheelData wheel = part?.GetModifier<JWheelData>();
                 if (wheel == null || Mathf.Abs((back * Turned(part) * Vector3.right).x) < 0.95f) continue;
                 Vector3 hub = back * (Place(part) - place);
-                if (Mathf.Abs(hub.x) > Size.HalfWidth + wheel.TotalWidth / 2f) continue;
-                circles.Add(new TrackPath.Wheel { Centre = new Vector2(hub.z, hub.y), Radius = wheel.Radius + Size.WheelSide, Touch = chosen.Touch });
+                Vector2 scale = FlangedWheel.Scale(part);
+                if (Mathf.Abs(hub.x) > Size.HalfWidth + wheel.TotalWidth * scale.x / 2f) continue;
+                circles.Add(new TrackPath.Wheel { Centre = new Vector2(hub.z, hub.y), Radius = wheel.Radius * scale.y + Size.WheelSide, Touch = chosen.Touch });
+            }
+            foreach (BogieData bogie in _wheels.Select(w => BogieData.Under(assembly.GetPartById(w.Id))).Where(b => b != null && b.HasRoller).Distinct())
+            {
+                Quaternion turned = back * Turned(bogie.Part);
+                Vector3 hub = back * (Place(bogie.Part) - place) + turned * bogie.RollerPlace;
+                if (Mathf.Abs((turned * Vector3.right).x) < 0.95f || Mathf.Abs(hub.x) > Size.HalfWidth + bogie.RollerHalf) continue;
+                circles.Add(new TrackPath.Wheel { Centre = new Vector2(hub.z, hub.y), Radius = bogie.RollerRadius + Size.WheelSide, Touch = TrackPath.Sides.Rest });
             }
             Vector3 up = back * Vector3.up;
             _trackMass = Tracks.TrackMass.Weigh(Size, Shoe, Connector, circles, Slack, Mathf.Atan2(up.z, up.y), out _trackMiddle);
@@ -300,17 +354,21 @@ namespace Tracks
         {
             base.OnGenericDesignerPropertyChanged(propertyName, value);
             if (propertyName == nameof(_slack)) RecalculateMass(true);
-            if (propertyName == nameof(_country) || propertyName == nameof(_weight) || propertyName == nameof(_french) || propertyName == nameof(_russian) || propertyName == nameof(_british)) FitWidth();
+            if (propertyName == nameof(_country) || propertyName == nameof(_american) || propertyName == nameof(_weight) || propertyName == nameof(_french) || propertyName == nameof(_russian) || propertyName == nameof(_british)) FitWidth();
             else if (propertyName == nameof(_guides))
             {
-                // Double and Single Guide have the same sizes.
-                if (Style != SprocketStyle.AmericanE8 && Mathf.Abs(_width - TrackSize.UsualWidth(SprocketStyle.AmericanE8)) > 0.0006f) return;
-                FitWidth();
+                // Both have the same sizes.
+                RecalculateMass(true);
+                return;
             }
-            else if (propertyName != nameof(_teeth) && propertyName != nameof(SteelTeeth) && propertyName != nameof(Rollers) && propertyName != nameof(LongTeeth) && propertyName != nameof(_width) && propertyName != nameof(CzechoslovakWidth) && propertyName != nameof(HeavyWidth) && propertyName != nameof(FrenchWidth) && propertyName != nameof(RussianWidth) && propertyName != nameof(BritishWidth) && propertyName != nameof(InfantryWidth) && propertyName != nameof(WwiWidth) && propertyName != nameof(_scale)) return;
+            else if (propertyName != nameof(_ribbedGuides) && propertyName != nameof(_teeth) && propertyName != nameof(_standOff) && propertyName != nameof(SteelTeeth) && propertyName != nameof(Rollers) && propertyName != nameof(LongTeeth) && propertyName != nameof(_width) && propertyName != nameof(CzechoslovakWidth) && propertyName != nameof(HeavyWidth) && propertyName != nameof(FrenchWidth) && propertyName != nameof(RussianWidth) && propertyName != nameof(BritishWidth) && propertyName != nameof(InfantryWidth) && propertyName != nameof(WwiWidth) && propertyName != nameof(_scale)) return;
             if (propertyName == nameof(_scale)) _refreshReadings = true;
             if (Script == null) return;
+            // The flange stays where it is on the hull, and the sprocket moves.
+            Transform placed = Script.PartScript.transform;
+            Vector3 flange = placed.TransformPoint(Part.AttachPoints[SprocketPart.MountPoint].Position);
             SprocketPart.Resize(Script.PartScript, Size);
+            placed.position += flange - placed.TransformPoint(Part.AttachPoints[SprocketPart.MountPoint].Position);
             RecalculateMass(true);
             Designer.Instance.SetAircraftStructureChanged();
         }
@@ -353,11 +411,13 @@ namespace Tracks
         {
             switch (property.Member.Name)
             {
-                case nameof(_guides): return () => _country == Country.American;
+                case nameof(_american): return () => _country == Country.American;
+                case nameof(_guides): return () => Style == SprocketStyle.American;
                 case nameof(_weight): return () => _country == Country.German;
                 case nameof(_french): return () => _country == Country.French;
                 case nameof(_russian): return () => _country == Country.Russian;
                 case nameof(_british): return () => _country == Country.British;
+                case nameof(_ribbedGuides): return () => _country == Country.British && _british == BritishTrack.Ribbed;
                 case nameof(_teeth): return () => TrackSize.FewestTeeth(Style) == TrackSize.MinTeeth;
                 case nameof(SteelTeeth): return () => TrackSize.FewestTeeth(Style) == MinSteelTeeth;
                 case nameof(Rollers): return () => TrackSize.FewestTeeth(Style) == TrackSize.FewestRollers;
@@ -367,7 +427,7 @@ namespace Tracks
                 case nameof(HeavyWidth): return () => Style == SprocketStyle.GermanHeavy || Style == SprocketStyle.RussianHeavy;
                 case nameof(FrenchWidth): return () => _country == Country.French || Style == SprocketStyle.RussianNotched;
                 case nameof(RussianWidth): return () => Style == SprocketStyle.RussianLight;
-                case nameof(BritishWidth): return () => Style == SprocketStyle.British;
+                case nameof(BritishWidth): return () => _country == Country.British && _british == BritishTrack.Ribbed;
                 case nameof(InfantryWidth): return () => Style == SprocketStyle.BritishInfantry;
                 case nameof(WwiWidth): return () => Style == SprocketStyle.BritishWwi;
                 default: return base.GetGenericDesignerPropertyVisibilityCallback(property);
@@ -391,6 +451,8 @@ namespace Tracks
                 case nameof(InfantryWidth):
                 case nameof(WwiWidth): return (TrackSize.Get(Style, _teeth, sliderValue, _scale).HalfWidth * 200f).ToString("0.#") + " cm";
                 case nameof(_brakeTorque): return (Mathf.Round(sliderValue / BrakeStep) * BrakeStep / 1000f).ToString("n0") + " kN·m";
+                case nameof(_turnSpeed): return sliderValue.ToString("n0") + "°/s";
+                case nameof(_standOff): return (sliderValue * 100f).ToString("0.#") + " cm";
                 case nameof(_slack): return sliderValue < 0.0005f ? "Tight" : (sliderValue * _scale * 100f).ToString("0.#") + " cm";
                 case nameof(_scale): return (sliderValue * 100f).ToString("n0") + "%";
                 default: return base.GetGenericDesignerPropertySliderValueLabel(propertyName, sliderValue);

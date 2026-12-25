@@ -12,7 +12,7 @@ namespace Tracks
         private const float BearingTorque = 20f;
         private const float ShaftGive = 0.1f;       // s, the twist of the shafts and gears between engine and track
         private const float PassedOn = 0.9f;        // the rest heats the gears
-        private const float MostGiven = 40000f;     // N m
+        private const float MostGiven = 40000f;     // N m, or what the ground can hold
 
         public float AngularVelocity { get; private set; }
 
@@ -72,7 +72,7 @@ namespace Tracks
             BeforeStep?.Invoke();
             shaft += (Way * torque - shaft) * (1f - Mathf.Exp(-dt / ShaftGive));
             torque = shaft;
-            if (GivenPower > 0f) torque += Mathf.Sign(AngularVelocity) * Mathf.Min(GivenPower / Mathf.Max(1f, Mathf.Abs(AngularVelocity)), MostGiven);
+            if (GivenPower > 0f) torque += Mathf.Sign(AngularVelocity) * Mathf.Min(GivenPower / Mathf.Max(1f, Mathf.Abs(AngularVelocity)), Mathf.Max(MostGiven, Grip != null ? Grip.Most * PinRadius : 0f));
             TakenPower = 0f;
             float before = AngularVelocity, speed = Next(torque, 0f, dt), slowest = TurnSpeed / PinRadius;
             if (TurnTorque > 0f && Mathf.Abs(speed) > slowest)

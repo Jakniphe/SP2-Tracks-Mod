@@ -59,7 +59,7 @@ namespace Tracks
             int sharing = 0;
             foreach (SprocketScript s in all)
             {
-                if (s == null || s.Drive == null || s.PartScript.Aircraft != outside.PartScript.Aircraft) continue;
+                if (!SprocketScript.Works(s) || s.Drive == null || s.PartScript.Aircraft != outside.PartScript.Aircraft) continue;
                 if (s.Side == outside.Side) sharing++;
                 else if (s.Drive.AngularVelocity * outside.Drive.AngularVelocity > 0f) power += s.Drive.TakenPower;
             }
@@ -70,7 +70,7 @@ namespace Tracks
         public static SprocketScript Opposite(SprocketScript sprocket)
         {
             return Crafts.TryGetValue(sprocket.PartScript.Aircraft, out List<SprocketScript> all)
-                ? all.Find(s => s != null && s.Drive != null && s.Side != sprocket.Side && s.PartScript.Aircraft == sprocket.PartScript.Aircraft) : null;
+                ? all.Find(s => SprocketScript.Works(s) && s.Drive != null && s.Side != sprocket.Side && s.PartScript.Aircraft == sprocket.PartScript.Aircraft) : null;
         }
 
         private static readonly ConditionalWeakTable<InputControllerScript, Engine> Engines = new ConditionalWeakTable<InputControllerScript, Engine>();
@@ -93,7 +93,7 @@ namespace Tracks
             float turn = 0f, brake = 0f, fastest = 0f, forward = 0f;
             foreach (SprocketScript s in engine.Sprockets)
             {
-                if (s == null || s.PartScript.Aircraft != controller.PartScript.Aircraft) continue;
+                if (!SprocketScript.Works(s) || s.PartScript.Aircraft != controller.PartScript.Aircraft) continue;
                 turn = Mathf.Max(turn, Mathf.Abs(s.TurnInput));
                 brake = Mathf.Max(brake, s.BrakeInput);
                 fastest = Mathf.Max(fastest, Mathf.Abs(s.TrackSpeed));
@@ -105,21 +105,23 @@ namespace Tracks
                 return engine.Clutch.Spinning ? engine.Clutch.Changing ? 0f : Spin(turn, brake, engine.Clutch.SpinShare) : controller.Value;
             JTransmissionScript transmission = engine.Powertrain.PrimaryTransmission;
             bool automatic = transmission != null && transmission.Data.TransmissionType == JTransmissionData.JTransmissionType.Automatic;
-            return Throttle(controller.Value, turn, brake, fastest, automatic, automatic && transmission.Gear < 0f && forward < -0.2f);
+            return Throttle(controller.Value, turn, brake, fastest, engine.Clutch.SpinShare, automatic, automatic && transmission.Gear < 0f && forward < -0.2f);
         }
+
+        // A light pull already asks for all the engine has: it takes as much to drag the tracks sideways in a slow turn as in a fast one.
+        internal static float Asked(float turn) { return Mathf.InverseLerp(0f, 0.1f, turn); }
 
         // The throttle for spinning on the spot. Share is how fast the tank turns, compared with what the pilot asks.
         internal static float Spin(float turn, float brake, float share)
         {
-            turn = Mathf.Clamp01(turn);
-            return Mathf.Lerp(0.5f, 1f, turn) * Mathf.InverseLerp(0f, 0.1f, turn) * (1f - Mathf.Clamp01(brake)) * Mathf.InverseLerp(1.2f, 0.7f, share);
+            return Asked(turn) * (1f - Mathf.Clamp01(brake)) * Mathf.InverseLerp(1.15f, 0.95f, share);
         }
 
         // A throttle below zero is reverse with an automatic gearbox, and braking without one.
-        internal static float Throttle(float pilot, float turn, float brake, float speed, bool automatic, bool reversing)
+        internal static float Throttle(float pilot, float turn, float brake, float speed, float share, bool automatic, bool reversing)
         {
             if (pilot < 0f && !automatic) return pilot;
-            float added = Mathf.Clamp01(turn) * (1f - Mathf.Clamp01(brake)) * Mathf.InverseLerp(TurnSpeed, FullPowerSpeed, speed);
+            float added = Asked(turn) * (1f - Mathf.Clamp01(brake)) * Mathf.InverseLerp(TurnSpeed, FullPowerSpeed, speed) * Mathf.InverseLerp(1.15f, 0.95f, share);
             if (added <= Mathf.Abs(pilot)) return pilot;
             return pilot < 0f || (pilot == 0f && reversing) ? -added : added;
         }

@@ -51,11 +51,11 @@ namespace Tracks
             {
                 JWheelScript wheel = part.PartScript.GetModifier<JWheelScript>();
                 if (Track.LinesUp(sprocket, wheel)) markers.Add(MakeMarker(wheel));
-                else if (part.PartScript.GetModifier<SprocketScript>() == null) part.PartScript.PartMaterialScript.IsHidden = true;
+                else if (part.PartScript.GetModifier<SprocketScript>() == null && !Wears(part.PartScript)) part.PartScript.PartMaterialScript.IsHidden = true;
             }
 
             Designer.IncludeHiddenPartsInRaycast = false;
-            Designer.PartSelectionFilter = part => markers.Exists(m => m.Wheel != null && m.Wheel.PartScript == part);
+            Designer.PartSelectionFilter = part => markers.Exists(m => Is(m, part));
             Designer.DisableMovePart = true;
             Designer.InvalidatePartPicker();
             DesignerUIScript ui = Designer.DesignerScript.DesignerUI;
@@ -65,7 +65,7 @@ namespace Tracks
             ShowCount();
             Designer.ShowMessage(markers.Count == 0
                 ? "No wheels line up with this sprocket. Use Racing, Street or Offroad wheels, with their middles under the track."
-                : "Click the wheels this track runs round. Click a point on a wheel's rim to make the track touch it there.", 15f);
+                : "Click the wheels this track runs round. Wheels on one axle go together. Click a point on a wheel's rim to make the track touch it there.", 15f);
         }
 
         public override void Stop()
@@ -116,8 +116,19 @@ namespace Tracks
         {
             if (screenPosition.HasValue) Point(screenPosition.Value);
             else { pointedMarker = null; pointedSide = -1; }
-            Designer.HighlightedPart = pointedMarker != null && pointedSide < 0 ? pointedMarker.Wheel.PartScript : null;
+            Designer.HighlightedPart = pointedMarker != null && pointedSide < 0 ? Seen(pointedMarker) : null;
         }
+
+        // The Churchill bogie shows its wheel, so it stands for it here.
+        private static bool Wears(PartScript part) { return part.GetModifier<BogieScript>()?.Data.Shape.Single == true; }
+
+        private static PartScript Seen(Marker marker)
+        {
+            BogieData bogie = BogieData.Under(marker.Wheel.PartScript.Part);
+            return bogie != null && bogie.Shape.Single ? bogie.Script.PartScript : marker.Wheel.PartScript;
+        }
+
+        private static bool Is(Marker marker, PartScript part) { return marker.Wheel != null && (marker.Wheel.PartScript == part || Seen(marker) == part); }
 
         // Rim points come before the wheels: they are small, and lie on top of them.
         private void Point(Vector2 screen)
@@ -141,49 +152,59 @@ namespace Tracks
             }
             if (pointedMarker != null) return;
             PartScript part = Designer.GetPartAtScreenPosition(screen)?.Part;
-            if (part != null) pointedMarker = markers.Find(m => m.Wheel != null && m.Wheel.PartScript == part);
+            if (part != null) pointedMarker = markers.Find(m => Is(m, part));
+        }
+
+        // Both under the track, on one axle: as on a bogie with a wheel on each side.
+        private bool SameAxle(int a, int b)
+        {
+            Marker one = markers.Find(m => m.Wheel != null && m.Wheel.PartScript.Part.Id == a), other = markers.Find(m => m.Wheel != null && m.Wheel.PartScript.Part.Id == b);
+            return one != null && other != null && Track.SameAxle(sprocket.transform.InverseTransformDirection(Track.Hub(one.Wheel) - Track.Hub(other.Wheel)));
         }
 
         // Side below 0: the wheel itself.
         private void Click(int id, int side)
         {
             List<TrackWheel> wheels = sprocket.Data.Wheels.ToList();
-            int at = wheels.FindIndex(w => w.Id == id);
-            if (side < 0)
-            {
-                if (at >= 0) wheels.RemoveAt(at);
-                else wheels.Add(new TrackWheel { Id = id });
-            }
-            else
-            {
-                if (at < 0) { at = wheels.Count; wheels.Add(new TrackWheel { Id = id }); }
-                TrackWheel wheel = wheels[at];
-                wheel.Touch ^= (TrackPath.Sides)(1 << side);
-                wheels[at] = wheel;
-            }
+            WheelPick.Click(wheels, id, side, SameAxle);
             sprocket.Data.SetWheels(wheels);
             sprocket.Data.UpdateMirrored();
             changed = true;
             ShowCount();
         }
 
+        private string problem;
+
+        // What keeps a flanged bogie in this track off its rails.
+        private string Problem()
+        {
+            foreach (TrackWheel wheel in sprocket.Data.Wheels)
+            {
+                string misfit = BogieData.Under(sprocket.PartScript.Aircraft.Aircraft.Assembly.GetPartById(wheel.Id))?.Misfit;
+                if (misfit != null) return misfit;
+            }
+            return null;
+        }
+
         private void ShowCount()
         {
-            int count = sprocket.Data.Wheels.Count;
-            Designer.DesignerScript.DesignerUI.SetEditPanelPart(sprocket.PartScript.Part, count + (count == 1 ? " wheel" : " wheels"));
+            int count = markers.Count(m => m.Wheel != null && WheelPick.Find(sprocket.Data.Wheels, m.Wheel.PartScript.Part.Id, SameAxle) >= 0);
+            problem = Problem();
+            Designer.DesignerScript.DesignerUI.SetEditPanelPart(sprocket.PartScript.Part, count + (count == 1 ? " wheel" : " wheels") + (problem != null ? ": " + problem : ""));
         }
 
         public override void Update()
         {
             base.Update();
             if (sprocket == null) { Close(); return; }   // the craft was reloaded, by Undo for one
+            if (Problem() != problem) ShowCount();
             Transform frame = sprocket.transform;
             foreach (Marker marker in markers)
             {
                 if (marker.Wheel == null) { marker.Ring.gameObject.SetActive(false); continue; }
                 Vector3 hub = Track.Hub(marker.Wheel);
-                float radius = marker.Wheel.WheelRadius;
-                int at = sprocket.Data.IndexOf(marker.Wheel.PartScript.Part.Id);
+                float radius = Track.Radius(marker.Wheel);
+                int at = WheelPick.Find(sprocket.Data.Wheels, marker.Wheel.PartScript.Part.Id, SameAxle);
                 marker.Ring.transform.SetPositionAndRotation(hub, Quaternion.LookRotation(frame.right, frame.up));
                 marker.Ring.Radius = radius;
                 marker.Ring.Color = at >= 0 ? InTrack : NotInTrack;

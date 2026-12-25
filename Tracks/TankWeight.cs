@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Assets.Scripts.Craft;
 using Assets.Scripts.Craft.Parts;
@@ -18,6 +19,7 @@ namespace Tracks
         private sealed class Craft
         {
             public readonly List<BaseWheelScript> Wheels = new List<BaseWheelScript>();
+            public readonly Dictionary<object, float> Laid = new Dictionary<object, float>();       // N, by track
             public float LookedAt = float.NegativeInfinity, WorkedOutAt = -1f, Share;
         }
 
@@ -29,6 +31,18 @@ namespace Tracks
             WheelController controller = wheel.WheelCollider;
             return Vector3.Dot(controller.WheelPosition - controller.HitPoint, controller.HitNormal) <= controller.Radius + Clearance;
         }
+
+        private static readonly FieldInfo Weight = typeof(BaseWheelScript).GetField("_weightOnWheel", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+
+        // N, the craft's weight on this wheel at rest. The game's own rating of a wheel also goes by how heavy the wheel is, which is far too low for small wheels under a heavy tank.
+        public static float AtRest(BaseWheelScript wheel)
+        {
+            float weight = Weight != null ? (float)Weight.GetValue(wheel) : 0f;
+            return weight > 0f ? weight : wheel.WheelCollider.MaxLoad / 2f;
+        }
+
+        // N of a track that lies on the ground and rests on no wheel.
+        public static void Lies(AircraftScript aircraft, object track, float laid) { Crafts.GetOrCreateValue(aircraft).Laid[track] = laid; }
 
         // N
         public static float OnRigidWheel(BaseWheelScript wheel)
@@ -49,6 +63,7 @@ namespace Tracks
             }
             float sprung = 0f;
             int rigid = 0;
+            foreach (float laid in craft.Laid.Values) sprung += laid;
             foreach (BaseWheelScript other in craft.Wheels)
             {
                 if (other == null || other.PartScript.Aircraft != aircraft || !other.WheelCollider.enabled || !other.Grounded) continue;

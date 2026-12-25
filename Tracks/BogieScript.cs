@@ -1,0 +1,255 @@
+using Assets.Scripts.Craft;
+using Assets.Scripts.Craft.Parts;
+using Assets.Scripts.Craft.Parts.Modifiers;
+using Assets.Scripts.Craft.Parts.Modifiers.Car;
+using Assets.Scripts.Craft.Parts.Modifiers.Wheel;
+using NWH.WheelController3D;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Tracks
+{
+    // The bogie at work. Each wheel has its own spring in the game's wheel physics, as on the stock double wishbone; the bogie says how hard and how long it is,
+    // moves the wheel along its arm's arc, and moves its own parts to match.
+    public class BogieScript : PartModifierScript, IWheelSuspension
+    {
+        private const float Settled = 0.0005f;      // m
+        private const float Silent = 0.2f, DropSpeed = 200f;    // s, and degrees a second
+
+        private readonly float[] _slopes = new float[4];        // of the arm, by each wheel
+        private readonly float[] _drawn = { float.NaN, float.NaN };
+        private readonly Vector3[] _home = new Vector3[4], _moved = new Vector3[4];     // of each wheel's controller, in its own parent
+        private readonly float[] _heard = { float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity };        // when each wheel last reported, s
+        private readonly WheelController[] _controllers = new WheelController[4];
+
+        public BogieData Data { get; internal set; }
+
+        public float Stiffness => Data.Stiffness * BogieMotion.Softness;
+        public float Damper => Data.Damper;
+        public float SuspensionLength => Data.Travel;
+
+        protected override void RegisterUpdateMethods(in PartModifierUpdateRegistrar registrar)
+        {
+            registrar.RegisterUpdate(OnDesignerUpdate, CraftUpdateFlags.DesignerDefault);
+            registrar.RegisterFixedUpdate(OnFixedUpdate, CraftUpdateFlags.FlightLocalUnpaused);
+            registrar.RegisterLateUpdate(OnLateUpdate, CraftUpdateFlags.FlightUnpaused);
+        }
+
+        public void OnConnectedWheelRebuilt() { }
+
+        public bool TryGetExtendedWheelRotation(out Quaternion worldRotation)
+        {
+            worldRotation = Quaternion.identity;
+            return false;
+        }
+
+        // Every frame in flight, from each wheel on the bogie.
+        public void UpdateSuspensionVisuals(BaseWheelScript wheel, AttachPointData attachPoint)
+        {
+            BogieShape shape = Data.Shape;
+            int number = attachPoint != null ? attachPoint.Id - shape.FirstWheel : -1;
+            WheelController controller = wheel != null ? wheel.WheelCollider : null;
+            if (number < 0 || number >= shape.Wheels || controller == null || controller.SpringMaxLength <= 0f || wheel.WheelDisconnected) return;
+            _heard[number] = Time.time;
+            if (shape.Single && _wheel != wheel) { _wheel = wheel as JWheelScript; _worn = true; }
+            if (shape.Single) FlangedWheel.Hide(_wheel);
+            _slopes[number] = BogieMotion.Slope(shape, Data.Arm, controller.SpringLength / Data.Size);
+            float along = (BogieMotion.Axle(shape, Data.Arm, _slopes[number]).x - BogieMotion.Axle(shape, Data.Arm, shape.Droop).x) * Data.Size * Data.Way(number);
+
+            Transform moving = controller.transform;
+            if (_controllers[number] != controller || moving.localPosition != _moved[number])     // new, or put back by the game
+            {
+                if (_controllers[number] != controller)
+                {
+                    KeepApart(controller);
+                    if (_controllers[number] != null) _controllers[number].jundrooExternalSuspensionForce = 0f;
+                }
+                _controllers[number] = controller;
+                _home[number] = moving.localPosition;
+                // The game puts it as far above the axle as the spring is long, in the wheel's own measure: too far on a wheel scaled in the craft file.
+                if (wheel.PartScript.Part.PartScale.HasValue) _home[number].y /= Mathf.Max(Mathf.Abs(wheel.PartScript.Part.PartScale.Value.y), 0.01f);
+            }
+            Vector3 way = transform.forward * along;
+            moving.localPosition = _home[number] + (moving.parent != null ? moving.parent.InverseTransformVector(way) : way);
+            _moved[number] = moving.localPosition;
+        }
+
+        // A wheel all the way up reaches into the bracket's collider.
+        private void KeepApart(WheelController controller)
+        {
+            Collider wheel = controller.wheel?.meshCollider, own = transform.Find(BogieModel.ColliderName).GetComponent<Collider>();
+            if (wheel != null && own != null) Physics.IgnoreCollision(wheel, own);
+        }
+
+        // Two wheels on one leaf spring press on the ground equally hard: its clamp rocks, so the spring's ends push on both arms alike.
+        private void OnFixedUpdate(in CraftUpdateFrameData frame)
+        {
+            if (!Data.Shape.Leaf) return;
+            ShareLoad(OnGround(0) && OnGround(1) ? BogieMotion.Shared(Force(_controllers[0]), Force(_controllers[1])) : 0f);
+        }
+
+        protected override void OnDisable()
+        {
+            base.OnDisable();
+            if (Data != null && Data.Shape.Leaf) ShareLoad(0f);
+        }
+
+        private void ShareLoad(float moved)
+        {
+            if (_controllers[0] != null) _controllers[0].jundrooExternalSuspensionForce = -moved;
+            if (_controllers[1] != null) _controllers[1].jundrooExternalSuspensionForce = moved;
+        }
+
+        private bool OnGround(int number) { return _controllers[number] != null && Time.time - _heard[number] <= Silent && _controllers[number].IsGrounded; }
+
+        private static float Force(WheelController controller) { return Mathf.Max(controller.SpringForce + controller.DamperForce, 0f); }
+
+        private JWheelScript _wheel;        // the stock wheel under the flanged ones
+        private Transform _flanged;
+        private bool _worn, _lost;
+
+        // They turn with the stock wheel, and go where it goes when it breaks off.
+        private void TurnWheels()
+        {
+            if (_lost) return;
+            if (_flanged == null) _flanged = transform.Find(BogieModel.RootName).Find(BogieModel.Wheels);
+            if (_wheel == null || _wheel.WheelDisconnected)
+            {
+                _lost = _worn;
+                if (_worn && _wheel != null) _flanged.SetParent(_wheel.transform, true);
+                else BogieModel.Show(_flanged, false);
+                return;
+            }
+            BogieModel.Show(_flanged, true);
+            WheelController controller = _wheel.WheelCollider;
+            if (controller == null || PartScript.Culled) return;
+            float way = Vector3.Dot(controller.transform.right, transform.right) < 0f ? -1f : 1f;
+            _flanged.localRotation = Quaternion.Euler(controller.wheel.axleAngle * way * Data.Facing, 0f, 0f);
+        }
+
+        public override void OnMirrored(PartData sourcePart)
+        {
+            base.OnMirrored(sourcePart);
+            if (!Data.Shape.Single) return;
+            Data.TurnRound();
+            BogieModel.Turn(PartScript, Data);
+        }
+
+        private void OnLateUpdate(in CraftUpdateFrameData frame)
+        {
+            if (Data.Shape.Single) TurnWheels();
+            if (_lost) return;
+            float front = ArmSlope(0), rear = ArmSlope(1);
+            if (PartScript.Culled || Mathf.Abs(front - _drawn[0]) + Mathf.Abs(rear - _drawn[1]) < 0.02f) return;
+            _drawn[0] = front;
+            _drawn[1] = rear;
+            BogieModel.Pose(transform, Data, front, rear);
+        }
+
+        public Vector3 RollerCentre => transform.TransformPoint(Data.RollerPlace);
+
+        // Degrees, over the top forward.
+        public void TurnRoller(float turn)
+        {
+            if (_rollerModel == null) _rollerModel = transform.Find(BogieModel.RootName).Find(BogieModel.Roller);
+            _rollerAngle = Mathf.Repeat(_rollerAngle + turn, 360f);
+            if (!PartScript.Culled) _rollerModel.localRotation = Quaternion.Euler(_rollerAngle, 0f, 0f);
+        }
+
+        private Transform _rollerModel;
+        private float _rollerAngle;
+
+        private readonly float[] _arms = { float.NaN, float.NaN };
+
+        // The arm lies between its wheels; one that lost them hangs down.
+        private float ArmSlope(int end)
+        {
+            float sum = 0f;
+            int count = 0;
+            for (int i = end; i < Data.Shape.Wheels; i += 2)
+            {
+                if (Time.time - _heard[i] > Silent) continue;
+                sum += _slopes[i];
+                count++;
+            }
+            if (count > 0) _arms[end] = sum / count;
+            else _arms[end] = float.IsNaN(_arms[end]) ? Data.Shape.Droop : Mathf.MoveTowards(_arms[end], Data.Shape.Droop, DropSpeed * Time.deltaTime);
+            return _arms[end];
+        }
+
+        private void OnDesignerUpdate(in CraftUpdateFrameData frame)
+        {
+            BogieClick.Keep(PartScript, Data);
+            // Not while the player is moving something.
+            if (Mouse.current != null && Mouse.current.leftButton.isPressed) return;
+            if (Data.Shape.Single)
+            {
+                FollowTrack();
+                WearWheel();
+            }
+            PlaceWheels();
+        }
+
+        private const int Patience = 5;             // frames
+        private SprocketScript _leader;
+        private int _led, _alone;
+
+        // Every frame in the designer, from the sprocket whose track runs under its wheels.
+        internal void Lead(SprocketScript sprocket)
+        {
+            if (_leader != null && _leader != sprocket && Time.frameCount - _led <= Patience) return;
+            _leader = sprocket;
+            _led = Time.frameCount;
+        }
+
+        // The Churchill bogie's wheels stand on the rails of their track, wherever its back plate is on the hull.
+        private void FollowTrack()
+        {
+            bool changed = false;
+            if (_leader != null && Time.frameCount - _led <= Patience)
+            {
+                _alone = 0;
+                TrackSize size = _leader.Data.Size;
+                Transform track = _leader.PartScript.transform;
+                float at = Vector3.Dot(track.position - transform.TransformPoint(PartScript.Part.AttachPoints[0].Position), transform.right);
+                if (Mathf.Abs(Vector3.Dot(track.right, transform.right)) > 0.99f && at > size.RailOut) changed = Data.Follow(size.RailIn, size.RailOut, at);
+            }
+            else if (Data.Follows && ++_alone > Patience) changed = Data.Follow(0f, 0f, 0f);
+            if (changed) Data.Refit();
+        }
+
+        // Any stock wheel on the Churchill bogie's axle becomes its flanged pair, and itself again when it is taken off.
+        private void WearWheel()
+        {
+            AttachPointData point = PartScript.Part.AttachPoints[Data.Shape.FirstWheel];
+            PartScript part = point.PartConnections.Count > 0 ? point.PartConnections[0].GetOtherPart(PartScript.Part)?.PartScript : null;
+            JWheelScript wheel = part != null ? part.GetModifier<JWheelScript>() : null;
+            if (_wheel != null && _wheel != wheel) FlangedWheel.Restore(_wheel);
+            _wheel = wheel;
+            if (wheel != null) FlangedWheel.Fit(wheel, Data);
+            BogieModel.Show(transform.Find(BogieModel.RootName).Find(BogieModel.Wheels), wheel != null);
+        }
+
+        // Puts the connected wheels on their axles, with the tyre in the middle between the arms or close beside its arm.
+        internal void PlaceWheels()
+        {
+            for (int index = Data.Shape.FirstWheel; index < Data.Shape.FirstWheel + Data.Shape.Wheels; index++)
+            {
+                AttachPointData point = PartScript.Part.AttachPoints[index];
+                if (point.PartConnections.Count == 0) continue;
+                PartScript part = point.PartConnections[0].GetOtherPart(PartScript.Part)?.PartScript;
+                JWheelScript wheel = part != null ? part.GetModifier<JWheelScript>() : null;
+                if (wheel == null || wheel.WheelCollider == null) continue;
+                float place = Data.TyrePlace(index, wheel.Wheel.TotalWidth * FlangedWheel.Scale(part.Part).x) + Vector3.Dot(part.transform.position - wheel.WheelCollider.transform.position, transform.right);
+                if (Mathf.Abs(place - Data.Hub(index)) > Settled)
+                {
+                    Data.SetHub(index, place);
+                    point.Position = Data.Point(index);
+                    PartScript.AttachPointScripts[index].transform.localPosition = point.Position;
+                }
+                Vector3 target = transform.TransformPoint(Data.Point(index));
+                if ((part.transform.position - target).sqrMagnitude > Settled * Settled) part.transform.position = target;
+            }
+        }
+    }
+}

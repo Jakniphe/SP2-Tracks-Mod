@@ -15,11 +15,13 @@ namespace Tracks
             public float Load;
             public Vector2 Speed;       // of the hull over the ground
             public float Hold = 1f;     // of this ground, compared with road
+            public float Slope;         // metres up for a metre forward
             public Vector2 Shear;       // how far the track has moved over the ground without sliding
             public Vector2 Force;       // on the tank
         }
 
         private const float RoadHold = 0.45f;           // friction of a very small track on road
+        private const float MoreAtMost = 0.2f;          // than 1, for the biggest tracks
         private const float SideHold = 0.65f;           // compared with along the track
         private const float FullShear = 0.02f;          // m, where the track starts to slide
         private const float Damping = 0.4f;             // of the tank rocking on the shear
@@ -32,8 +34,15 @@ namespace Tracks
         public float Width;
         public float Firmness = 1f;                     // below 1 when the body the track pushes on is much lighter than the load on the wheels
 
-        // A bigger track holds better for the same weight.
-        public float Friction => RoadHold * (1f + Mathf.Log(1f + Length * Width));
+        // A bigger track holds better for the same weight, but steel on the ground never holds much more than that weight.
+        public float Friction
+        {
+            get
+            {
+                float friction = RoadHold * (1f + Mathf.Log(1f + Length * Width));
+                return friction <= 1f ? friction : 1f + MoreAtMost * (1f - Mathf.Exp((1f - friction) / MoreAtMost));
+            }
+        }
 
         // What it takes to keep the belt moving, N.
         public float Rolling
@@ -43,6 +52,17 @@ namespace Tracks
                 float load = 0f;
                 foreach (Contact c in Contacts) if (c.Touching) load += c.Load;
                 return load * RollingResistance;
+            }
+        }
+
+        // The part of the weight that pulls backward down the slope, N; below 0 when it pulls forward.
+        public float Uphill
+        {
+            get
+            {
+                float pull = 0f;
+                foreach (Contact c in Contacts) if (c.Touching) pull += c.Load * c.Slope;
+                return pull;
             }
         }
 

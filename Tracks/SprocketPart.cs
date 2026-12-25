@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Xml.Linq;
 using Assets.Scripts.Craft;
@@ -23,7 +24,7 @@ namespace Tracks
         public const string EngineName = "PowertrainInput";
         internal const string ColliderName = "Collider";
 
-        public const float StandardMass = 154.7f;      // kg, as in the part type; other sizes add their difference
+        public const float StandardMass = 157.7f;      // kg, as in the part type; other sizes add their difference
 
         public const int MountPoint = 0, EnginePoint = 1;
 
@@ -32,7 +33,7 @@ namespace Tracks
         public static XElement PartTypeXml()
         {
             return XElement.Parse(
-                "<PartType id='" + PartTypeId + "' name='" + Name + "' mass='154.7' sharesRigidBody='true' damageDisconnect='true' " +
+                "<PartType id='" + PartTypeId + "' name='" + Name + "' mass='157.7' sharesRigidBody='true' damageDisconnect='true' " +
                 "defaultMaterials='6,4,4,6,4,4' combineMeshes='false' underwaterDragScalar='1' mirrorRotationOffset='0,180,0' " +
                 "explodeForce='120' disconnectForce='100' performanceCost='23.8'>" +
                 "<Modifiers>" +
@@ -195,7 +196,8 @@ namespace Tracks
             try
             {
                 __instance.LoadModPart(SprocketPart.PartTypeXml(), null);
-                TracksPlugin.Log.LogInfo(SprocketPart.Name + " added to the game's part types");
+                foreach (BogieShape shape in BogieShape.All) __instance.LoadModPart(BogiePart.PartTypeXml(shape), null);
+                TracksPlugin.Log.LogInfo(SprocketPart.Name + " and " + BogieShape.All.Length + " bogies added to the game's part types");
             }
             catch (Exception e) { TracksPlugin.Log.LogError("Couldn't add the part type: " + e); }
         }
@@ -207,7 +209,8 @@ namespace Tracks
     {
         private static void Postfix(List<Type> __result)
         {
-            if (!__result.Contains(typeof(SprocketData))) __result.Add(typeof(SprocketData));
+            foreach (Type ours in new[] { typeof(SprocketData), typeof(BogieData) })
+                if (!__result.Contains(ours)) __result.Add(ours);
         }
     }
 
@@ -233,8 +236,9 @@ namespace Tracks
     {
         private static void Postfix(PartType __instance, PartData part, XElement partElement, int aircraftXmlVersion, List<PartModifierData> modifiers)
         {
-            if (!SprocketPart.Is(__instance)) return;
-            SprocketData data = new SprocketData { Part = part };
+            BogieShape bogie = BogiePart.ShapeOf(__instance);
+            PartModifierData data = SprocketPart.Is(__instance) ? new SprocketData { Part = part } : bogie != null ? new BogieData(bogie) { Part = part } : (PartModifierData)null;
+            if (data == null) return;
             modifiers.Add(data);
             XElement state = partElement.Element(data.StateElementName);
             if (state != null) data.RestoreFromState(state, aircraftXmlVersion);
@@ -247,7 +251,9 @@ namespace Tracks
     {
         private static void Prefix(PartData __instance, ref GameObject instantiatedPrefab, AircraftScript aircraftScript)
         {
-            if (instantiatedPrefab == null && SprocketPart.Is(__instance.PartType))
+            if (instantiatedPrefab != null) return;
+            if (BogiePart.ShapeOf(__instance.PartType) != null) instantiatedPrefab = BogieModel.Build(aircraftScript.Children, __instance, __instance.GetModifier<BogieData>());
+            else if (SprocketPart.Is(__instance.PartType))
                 instantiatedPrefab = SprocketPart.Build(aircraftScript.Children, __instance, __instance.GetModifier<SprocketData>().Size);
         }
     }
@@ -266,8 +272,7 @@ namespace Tracks
                     if (__instance.Parts[i].Name == SprocketPart.Name) return;
                     if (__instance.Parts[i].Name == "Offroad Wheel") after = i;
                 }
-                if (after >= 0) __instance.Parts.Insert(after + 1, SprocketPart.ListEntry());
-                else __instance.Parts.Add(SprocketPart.ListEntry());
+                __instance.Parts.InsertRange(after >= 0 ? after + 1 : __instance.Parts.Count, new[] { SprocketPart.ListEntry() }.Concat(BogieShape.All.Select(BogiePart.ListEntry)));
             }
             catch (Exception e) { TracksPlugin.Log.LogError("Couldn't add to the part list: " + e); }
         }
@@ -278,8 +283,8 @@ namespace Tracks
     {
         private static void Prefix(DesignerPart part, ref Texture2D texture)
         {
-            if (part == null || part.Icon != SprocketPart.Icon) return;
-            try { texture = Assets.Picture(SprocketPart.Icon); }
+            if (part == null || (part.Icon != SprocketPart.Icon && Array.TrueForAll(BogieShape.All, s => s.Icon != part.Icon))) return;
+            try { texture = Assets.Picture(part.Icon); }
             catch (Exception e) { TracksPlugin.Log.LogError("Couldn't load the part's picture: " + e); }
         }
     }

@@ -9,7 +9,7 @@ namespace Tracks
         public enum Voice { SlowClatter, FastClatter, Scrape, Squeal, Ground }
         public const int Voices = 5;
 
-        private const float Clatter = 0.5f, Scrape = 0.95f, SteelSqueal = 0.55f, RubberSqueal = 0.2f, Ground = 0.35f;
+        private const float Clatter = 0.5f, Scrape = 0.95f, SteelSqueal = 0.5f, RubberSqueal = 0.2f, Ground = 0.35f;
         private const float SlideStarts = 0.12f, SlideFull = 1.2f;  // m/s
         private const float SlipShare = 0.03f;                      // of the belt's speed: what a driving track slips without sliding
         private const float UsualLoad = 100000f;                    // N on one track
