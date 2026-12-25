@@ -57,7 +57,7 @@ namespace Tracks
                 Icon = Icon,
                 Category = "Wheels",
                 Header = "Tracks",
-                Description = "A tank's drive sprocket. Mount it by its inner end, run a drive shaft to the point on its hub, then use Edit Track to pick the wheels its track runs round. (Tracks mod: a craft with this part needs the mod to open.)",
+                Description = "A tank's drive sprocket. Mount it by its inner end, pick a transmission, gearbox or engine as its Magic Engine or run a drive shaft to the point on its hub, then use Edit Track to pick the wheels its track runs round. (Tracks mod: a craft with this part needs the mod to open.)",
                 Mass = StandardMass,
                 StudioScale = 1f,
                 AssemblyElement = new XElement("Assembly", new XElement("Parts", new XElement("Part",
