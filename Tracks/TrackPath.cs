@@ -491,7 +491,9 @@ namespace Tracks
             for (int i = 0; i < repeats * 2; i++)
             {
                 float length = i % 2 == 0 ? shoe : connector;
-                if (!Meshed || (at > meshedStart && at < meshedEnd)) length *= stretch;
+                // A link that is partly on the teeth takes that much less of the stretch, so the track moves on evenly as links come and go there.
+                float loose = Meshed ? Mathf.Clamp01((Mathf.Min(at + length, meshedEnd) - Mathf.Max(at, meshedStart)) / length) : 1f;
+                length *= 1f + (stretch - 1f) * loose;
                 if (ended) over += length;
                 else if (!Step(ref pin, ref at, ref segment, length))
                 {

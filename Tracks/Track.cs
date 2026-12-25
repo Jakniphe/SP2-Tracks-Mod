@@ -912,6 +912,7 @@ namespace Tracks
                 int start = -1;
                 for (int i = 0; i < pins && start < 0; i++) if (!LooksDown(i) && LooksDown((i + 1) % pins)) start = (i + 1) % pins;
                 int count = 0, step = (size.Shoe + size.Connector) / 2f < 0.1f ? 2 : 1;
+                if (start >= 0) start = Lead(start, step, pins);
                 for (int n = 0; start >= 0 && n < pins && LooksDown((start + n) % pins); n += step) count = LookUnder((start + n) % pins, n * path.Length / pins, count, ground.Value);
                 longer = bend.Solve(bends, count, MostLift * Mathf.Max(1f, size.Scale), shape.Edge * MostTilt);
                 int low = count > 1 ? (count - 1) * step + 1 : 0;
@@ -940,6 +941,9 @@ namespace Tracks
             }
             used = Mathf.Lerp(longer, used, Mathf.Exp(-Time.deltaTime / SlackUsed));
         }
+
+        // Of small links every second pin feels the ground, and always the same ones as the track moves: a tooth further on, a pin's number changes by two.
+        internal static int Lead(int start, int step, int pins) { return step == 2 && start % 2 == 1 ? (start + 1) % pins : start; }
 
         private Vector2 Inside(int pin)
         {

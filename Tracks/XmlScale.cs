@@ -37,6 +37,12 @@ namespace Tracks
         // Moves a scale that was typed in the panel to the setting. When only the setting was changed there, that one counts.
         internal static void Take(XElement part, XElement shown)
         {
+            TakeScale(part, shown);
+            if (part.Element(Sprocket) != null) SprocketData.KeepLine(shown?.Element(Sprocket), part.Element(Sprocket));
+        }
+
+        private static void TakeScale(XElement part, XElement shown)
+        {
             XElement state = State(part, out string setting, out string width);
             if (state == null) return;
             Vector3? typed = Read(part), before = shown != null ? Read(shown) ?? Vector3.one : (Vector3?)null;

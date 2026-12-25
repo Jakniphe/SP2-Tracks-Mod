@@ -231,6 +231,7 @@ namespace Tracks
             state.SetAttributeValue("width", _width);
             state.SetAttributeValue("standOff", _standOff);
             state.SetAttributeValue("scale", _scale);
+            if (!float.IsNaN(_line)) state.SetAttributeValue("line", _line);
             state.SetAttributeValue("slack", _slack);
             if (_magicEngineId > 0) state.SetAttributeValue("magicEngineId", _magicEngineId);
             // "part ID" or "part ID:sides"
@@ -256,6 +257,29 @@ namespace Tracks
             TracksPlugin.Log?.LogInfo("Sprocket #" + Part.Id + " was scaled in the craft file; its Scale is now " + (_scale * 100f).ToString("n0") + "%");
         }
 
+        private float _line = float.NaN;        // m from the hull to where the middle of the track belongs, when Stand-off can't put it there at this scale
+
+        // At another scale the track stays in line with its wheels: Stand-off takes up the difference, as far as it goes.
+        private void KeepLine(float line)
+        {
+            if (!float.IsNaN(_line)) line = _line;
+            _standOff = Mathf.Clamp(Mathf.Round((line - Size.HalfWidth - BogieShape.MountRoom) * 1000f) / 1000f, 0f, Mathf.Max(MaxStandOff, _standOff));
+            _line = Mathf.Abs(-Size.MountX - line) > 0.002f ? line : float.NaN;
+        }
+
+        // The same for a scale that was changed in the XML panel.
+        internal static void KeepLine(XElement before, XElement after)
+        {
+            if (before == null || string.IsNullOrEmpty((string)after.Attribute("wheels"))) return;
+            SprocketData old = new SprocketData(), now = new SprocketData();
+            old.RestoreSize(before);
+            now.RestoreSize(after);
+            if (Mathf.Abs(old._scale - now._scale) < 1e-4f || Mathf.Abs(old._standOff - now._standOff) > 1e-4f || Mathf.Abs(old._width - now._width) > 1e-4f) return;
+            now.KeepLine(-old.Size.MountX);
+            after.SetAttributeValue("standOff", now._standOff.ToString("0.####", CultureInfo.InvariantCulture));
+            after.SetAttributeValue("line", float.IsNaN(now._line) ? null : now._line.ToString("0.####", CultureInfo.InvariantCulture));
+        }
+
         // The size a saved sprocket has.
         internal static TrackSize SizeIn(XElement state)
         {
@@ -273,6 +297,7 @@ namespace Tracks
             KeepInRange();
             _scale = Restored(stateElement, "scale", 1f, MinScale, MostScale);
             _standOff = Restored(stateElement, "standOff", 0f, 0f, MostStandOff);
+            _line = stateElement.Attribute("line") != null ? Restored(stateElement, "line", float.NaN, 0.05f, 10f) : float.NaN;
         }
 
         public override void RestoreFromState(XElement stateElement, int craftXmlVersion)
@@ -385,6 +410,8 @@ namespace Tracks
             }
             else if (propertyName != nameof(_ribbedGuides) && propertyName != nameof(_teeth) && propertyName != nameof(_standOff) && propertyName != nameof(SteelTeeth) && propertyName != nameof(Rollers) && propertyName != nameof(LongTeeth) && propertyName != nameof(_width) && propertyName != nameof(CzechoslovakWidth) && propertyName != nameof(HeavyWidth) && propertyName != nameof(FrenchWidth) && propertyName != nameof(RussianWidth) && propertyName != nameof(BritishWidth) && propertyName != nameof(InfantryWidth) && propertyName != nameof(WwiWidth) && propertyName != nameof(_scale)) return;
             if (propertyName == nameof(_scale)) _refreshReadings = true;
+            if (propertyName == nameof(_scale) && _wheels.Count > 0) KeepLine(-Part.AttachPoints[SprocketPart.MountPoint].Position.x);
+            else if (propertyName != nameof(_teeth) && propertyName != nameof(SteelTeeth) && propertyName != nameof(Rollers) && propertyName != nameof(LongTeeth)) _line = float.NaN;
             if (Script == null) return;
             // The flange stays where it is on the hull, and the sprocket moves.
             Transform placed = Script.PartScript.transform;
@@ -417,8 +444,8 @@ namespace Tracks
 
         private bool _refreshPanel, _refreshReadings;
 
-        // The settings whose readings include the scale.
-        private static readonly string[] scaled = { nameof(_teeth), nameof(SteelTeeth), nameof(Rollers), nameof(LongTeeth), nameof(_width), nameof(CzechoslovakWidth), nameof(HeavyWidth), nameof(FrenchWidth), nameof(RussianWidth), nameof(BritishWidth), nameof(InfantryWidth), nameof(WwiWidth), nameof(_slack) };
+        // The settings whose readings change with the scale.
+        private static readonly string[] scaled = { nameof(_teeth), nameof(SteelTeeth), nameof(Rollers), nameof(LongTeeth), nameof(_width), nameof(CzechoslovakWidth), nameof(HeavyWidth), nameof(FrenchWidth), nameof(RussianWidth), nameof(BritishWidth), nameof(InfantryWidth), nameof(WwiWidth), nameof(_standOff), nameof(_slack) };
 
         public override void OnGenericDesignerPropertiesUpdate(IGenericPartProperties genericPartProperties)
         {
