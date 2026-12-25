@@ -23,6 +23,7 @@ namespace Tracks
         // The Churchill bogie's wheels are modelled for rails from here to here, from the middle of the track.
         internal const float ModelRailIn = 0.104f, ModelRailOut = 0.154f;
         private const float CheekIn = 0.084f, CheekOut = 0.128f, FlangeOut = 0.018f, NarrowestRail = 0.050f, WheelByShaft = 0.137f;
+        private const float FlangeHeight = 0.035f;       // over the tread, at every wheel size
         private const float Same = 0.0005f;     // m
 
         [DesignerPropertySlider(MinSize, MaxSize, 41, Label = "Size", Order = 1, Header = "Size", Tooltip = "Makes the whole bogie bigger or smaller. Its wheels keep their own size.")]
@@ -95,6 +96,8 @@ namespace Tracks
         // The flanged wheels, at 100% size. They stand on the rails of the track they run in; without one, on those a WWI track of this width has.
         public bool Follows => _trackAt > 0f;
         public float WheelRadius => CheekShift > 0f ? Mathf.Min(_wheel, WheelByShaft) : _wheel;
+        // What rolls: the treads on a track's rails, and the flanges' edges on anything flat.
+        public float RollRadius => Follows ? WheelRadius : WheelRadius + FlangeHeight;
         public float RailIn => Follows ? Mathf.Max(_railIn / _size, NarrowestRail) : ModelRailIn + (MountFor(_track) - Shape.Mount) / 2f;
         public float RailOut => Follows ? Mathf.Max(_railOut / _size, RailIn + 0.01f) : ModelRailOut + (MountFor(_track) - Shape.Mount) / 2f;
         // Wheels close together have the bracket's cheeks outside them instead of between them, and slimmer springs and a slimmer arm.

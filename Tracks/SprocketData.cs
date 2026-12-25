@@ -8,6 +8,7 @@ using Assets.Scripts.Craft;
 using Assets.Scripts.Craft.Parts;
 using Assets.Scripts.Craft.Parts.Modifiers;
 using Assets.Scripts.Craft.Parts.Modifiers.Car;
+using Assets.Scripts.Craft.Parts.Modifiers.Powertrain;
 using Assets.Scripts.Design;
 using Assets.Scripts.Design.UI.PartProperties;
 using Assets.Scripts.Design.PartProperties.Attributes;
@@ -46,7 +47,7 @@ namespace Tracks
 
     // The sprocket's settings and its track's wheels, saved in the craft file.
     [PartModifierDesignerHeader("Track Sprocket")]
-    public class SprocketData : PartModifierData, IModifierWithOutputs, IPartIDChangedListener
+    public class SprocketData : PartModifierData, IModifierWithOutputs, IPartIDChangedListener, ISelectPartPropertyModifier
     {
         private const float MinRussianWidth = 0.24f, MinBritishWidth = 0.42f, MinInfantryWidth = 0.54f, MinWwiWidth = 0.46f, MinFrenchWidth = 0.35f, MinWidth = 0.385f, MaxWidth = 1f, MinScale = 0.5f, MaxScale = 3f, MostScale = 10f, MostWidth = 3f, MostStandOff = 3f;     // the last three only by the part's own scale
         private const float MaxSlack = 0.4f;
@@ -56,6 +57,9 @@ namespace Tracks
 
         [DesignerPropertySlider(MinBrake, MaxBrake, 30, Label = "Brake Torque", Order = 10, Tooltip = "The most the sprocket's brake can hold, with the Brake input all the way on. Steering has a brake of its own.")]
         private float _brakeTorque = 40000f;
+
+        [DesignerPropertyPartId(Label = "Magic Engine", Order = 9, MustBeConnected = true, StartMessage = "Select a transmission, gearbox or engine to power this sprocket.", NoOptionsMessage = "There is no engine, transmission or gearbox for this sprocket.", Tooltip = "Drives the sprocket straight from a transmission, gearbox or engine, without drive shafts or a differential. Pick the same one for the sprockets on both sides: they share its pull as with a differential. A sprocket with a drive shaft on its hub uses that instead.")]
+        private int _magicEngineId;
 
         [DesignerPropertyToggleButton(Label = "Steering", Order = 9, Tooltip = "Brake: Turn alone swings the craft round one held track. Neutral: Turn alone drives the tracks against each other and spins the craft on the spot. With throttle both turn the same way. Neutral needs a gearbox, and the same setting on both sides.")]
         private SteeringKind _steering = SteeringKind.Brake;
@@ -197,6 +201,9 @@ namespace Tracks
         // rad/s
         public float TurnSpeed => _turnSpeed * Mathf.Deg2Rad;
 
+        // The part ID of what drives the sprocket without a shaft; 0 for none.
+        public int MagicEngineId => _magicEngineId;
+
         public bool Neutral => _steering == SteeringKind.Neutral;
 
         public SprocketScript Script { get; private set; }
@@ -225,6 +232,7 @@ namespace Tracks
             state.SetAttributeValue("standOff", _standOff);
             state.SetAttributeValue("scale", _scale);
             state.SetAttributeValue("slack", _slack);
+            if (_magicEngineId > 0) state.SetAttributeValue("magicEngineId", _magicEngineId);
             // "part ID" or "part ID:sides"
             if (_wheels.Count > 0)
                 state.SetAttributeValue("wheels", string.Join(" ", _wheels.Select(w => w.Touch == TrackPath.Sides.Auto ? Number(w.Id) : Number(w.Id) + ":" + Number((int)w.Touch))));
@@ -254,6 +262,7 @@ namespace Tracks
             float saved = (float?)stateElement.Attribute("brakeTorque") ?? _brakeTorque;
             if (!float.IsNaN(saved)) _brakeTorque = Mathf.Clamp(saved, MinBrake, MostBrake);
 
+            _magicEngineId = Mathf.Max(0, (int?)stateElement.Attribute("magicEngineId") ?? 0);
             _steering = Chosen(stateElement, "steering", SteeringKind.Brake);
             _turnSpeed = Restored(stateElement, "turnSpeed", StandardTurn, MinTurn, MaxTurn);
             _guides = Chosen(stateElement, "guides", GuideCount.Double);
@@ -524,16 +533,29 @@ namespace Tracks
 
         void IPartIDChangedListener.OnPartIDsRemapped(Dictionary<int, int> idMap)
         {
+            if (_magicEngineId > 0 && idMap.TryGetValue(_magicEngineId, out int engine)) _magicEngineId = engine;
             SetWheels(_wheels.Select(w => idMap.TryGetValue(w.Id, out int id) ? new TrackWheel { Id = id, Touch = w.Touch } : w));
         }
 
         void IPartIDChangedListener.OnPartRemoved(PartData part)
         {
+            if (part != null && _magicEngineId == part.Id)
+            {
+                _magicEngineId = 0;
+                _refreshPanel = true;
+            }
             if (part == null || _wheels.RemoveAll(w => w.Id == part.Id) == 0) return;
             _lostWheel = true;
             WheelsVersion++;
             RecalculateMass(true);
         }
+
+        bool ISelectPartPropertyModifier.OnPartSelectionToolFilterPart(string fieldName, PartData part)
+        {
+            return fieldName == nameof(_magicEngineId) && part?.PartScript != null && part.PartScript.GetModifierWithInterface<IMagicPowertrainSource>() != null;
+        }
+
+        void ISelectPartPropertyModifier.OnPartSelectionToolClosed(string fieldName, PartData part) { }
 
         public override void OnGenericDesignerPropertyButtonClicked(IConfigurableProperty property)
         {

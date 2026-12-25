@@ -16,7 +16,7 @@ namespace Tracks
     // points on its rim makes the track touch it there. The track itself is drawn as it changes.
     internal sealed class TrackTool : DesignerTool
     {
-        private const float PickPixels = 16f;
+        private const float PickPixels = 16f, LeastPixels = 6f, PickPart = 0.3f;     // round a rim point; on a wheel that looks small, this part of its radius
         private static readonly Color InTrack = new Color(0.25f, 0.7f, 1f), NotInTrack = new Color(1f, 1f, 1f, 0.6f);
         private static readonly Color Touching = new Color(1f, 0.6f, 0.1f), Pointed = Color.white;
 
@@ -116,7 +116,7 @@ namespace Tracks
         {
             if (screenPosition.HasValue) Point(screenPosition.Value);
             else { pointedMarker = null; pointedSide = -1; }
-            Designer.HighlightedPart = pointedMarker != null && pointedSide < 0 ? Seen(pointedMarker) : null;
+            Designer.HighlightedPart = pointedMarker != null ? Seen(pointedMarker) : null;
         }
 
         // The Churchill bogie shows its wheel, so it stands for it here.
@@ -136,15 +136,16 @@ namespace Tracks
             pointedMarker = null;
             pointedSide = -1;
             Camera camera = CameraController.Camera;
-            float nearest = PickPixels;
+            float nearest = float.PositiveInfinity;
             foreach (Marker marker in markers)
             {
                 if (marker.Wheel == null) continue;
+                float reach = Reach(camera, marker);
                 for (int side = 0; side < 4; side++)
                 {
                     Vector3 at = camera.WorldToScreenPoint(marker.Points[side].transform.position);
                     float distance = Vector2.Distance(at, screen);
-                    if (at.z <= 0f || distance >= nearest) continue;
+                    if (at.z <= 0f || distance >= reach || distance >= nearest) continue;
                     nearest = distance;
                     pointedMarker = marker;
                     pointedSide = side;
@@ -153,6 +154,30 @@ namespace Tracks
             if (pointedMarker != null) return;
             PartScript part = Designer.GetPartAtScreenPosition(screen)?.Part;
             if (part != null) pointedMarker = markers.Find(m => Is(m, part));
+            if (part == null) pointedMarker = OnFace(camera.ScreenPointToRay(screen));
+        }
+
+        // Pixels round a rim point that belong to it.
+        private static float Reach(Camera camera, Marker marker)
+        {
+            Vector2 up = camera.WorldToScreenPoint(marker.Points[0].transform.position), front = camera.WorldToScreenPoint(marker.Points[1].transform.position), hub = camera.WorldToScreenPoint(marker.Ring.transform.position);
+            return Mathf.Clamp(PickPart * Mathf.Max((up - hub).magnitude, (front - hub).magnitude), LeastPixels, PickPixels);
+        }
+
+        // The nearest wheel whose ring the mouse is in, for the places where the game finds no part: its shape for the mouse is narrower than a wheel.
+        private Marker OnFace(Ray ray)
+        {
+            Marker found = null;
+            float nearest = float.PositiveInfinity;
+            foreach (Marker marker in markers)
+            {
+                if (marker.Wheel == null) continue;
+                Vector3 hub = marker.Ring.transform.position;
+                if (!new Plane(marker.Ring.transform.forward, hub).Raycast(ray, out float at) || at >= nearest || (ray.GetPoint(at) - hub).magnitude > marker.Ring.Radius) continue;
+                nearest = at;
+                found = marker;
+            }
+            return found;
         }
 
         // Both under the track, on one axle: as on a bogie with a wheel on each side.

@@ -16,6 +16,14 @@ namespace Tracks
             return Mathf.Max(0f, Mathf.Min(Travel, Share * longest) - length + Mathf.Max(0f, deep));
         }
 
+        private const float Settles = 0.5f, MostBorne = 4f;     // s, and times the weight at rest
+
+        // N the wheel has been carrying lately, for a stop that holds it. More than its weight at rest where other wheels hang in the air.
+        public static float Borne(float before, float load, float rest, float dt)
+        {
+            return Mathf.Clamp(Mathf.Lerp(load, Mathf.Max(before, rest), Mathf.Exp(-dt / Settles)), rest, MostBorne * rest);
+        }
+
         // N. Mass is what the wheel carries at rest (kg), closing how fast the hull comes down (m/s), firmness as in TrackGrip.
         public static float Force(float squeeze, float closing, float mass, float dt, float firmness = 1f)
         {

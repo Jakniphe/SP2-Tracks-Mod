@@ -18,6 +18,7 @@ namespace Tracks
         {
             public Vector2 Centre;
             public float Radius;    // to the pin line
+            public bool Free;       // the track has let go of it, and only takes it up again where it nearly reaches it
             public Sides Touch;     // Auto: the nearest run, or with KeepSides the one it touched before. Rest: only holds up track that comes down on it
         }
 
@@ -54,6 +55,8 @@ namespace Tracks
         }
 
         private const float Same = 1e-5f;
+        private const float NearlyThere = 0.02f;                        // m
+        private const float Downwards = -0.5f;                          // cosine to straight up: a run that looks down hangs away from a lifted wheel
         private const float ArcStep = Mathf.PI / 180f;
         private const int CurveSteps = 24;
         private const float Gather = 1.8f;                              // the full pull changes a run's curve by e to this power
@@ -69,12 +72,15 @@ namespace Tracks
         public float Pull { get; set; }                                 // -1..1, above 0 when the sprocket pulls on the run that arrives at it
         public float Link { get; set; }                                 // m from pin to pin: a link is flat, so on a wheel its pins stand further out than its middle
         public bool KeepSides { get; set; }                             // a wheel stays on its side of the track when it moves nearer to the other
+        public bool HangsFree { get; set; }                             // there is no ground under the lower run: it hangs as deep as its slack lets it
+        public float LetGo { get; set; } = float.PositiveInfinity;      // m that a wheel may stand above the tight bottom run before the track no longer follows it up
         public float Depth { get; private set; }                        // m, how far the deepest run hangs
 
         private readonly List<Turn> turns = new List<Turn>();
         private readonly List<List<Contact>> contacts = new List<List<Contact>>();
         private readonly List<Stop> stops = new List<Stop>();
         private readonly List<Vector2> facing = new List<Vector2>();    // per wheel: the outward direction of the run it touches, or zero
+        private readonly HashSet<int> free = new HashSet<int>();
         private readonly List<Run> runs = new List<Run>();              // run i goes from stop i to the next
         private IList<Wheel> wheels;
         private float sharpest;
@@ -83,6 +89,32 @@ namespace Tracks
 
         // Whether the track lies on this wheel or goes round it.
         public bool Carries(int wheel) { return stops.Exists(s => s.Wheel == wheel); }
+
+        // Whether the wheel stands too high for the bottom run.
+        public bool HasLetGo(int wheel) { return free.Contains(wheel); }
+
+        public int Runs => runs.Count;
+
+        // The outward angle at which the track lies on this wheel, nearest to the given one; false if it isn't within a right angle's two thirds of it.
+        public bool Lies(int wheel, float angle, out float at)
+        {
+            float least = Mathf.PI / 3f;
+            at = 0f;
+            bool found = false;
+            foreach (Stop stop in stops)
+            {
+                if (stop.Wheel != wheel || stop.Rest) continue;
+                float middle = (stop.In + stop.Out) / 2f, near = Mathf.Clamp(Near(angle, middle), stop.In, stop.Out), off = Mathf.Abs(near - Near(angle, middle));
+                if (off >= least) continue;
+                least = off;
+                at = near;
+                found = true;
+            }
+            return found;
+        }
+
+        // The ends of a free run between two wheels, in the way the track travels.
+        public void FreeRun(int run, out Vector2 from, out Vector2 to) { from = runs[run].A; to = runs[run].B; }
 
         // 0: the track runs straight on past this wheel, or only bends over it, and the wheel rolls along it. 1: its links lie round the wheel and turn with it.
         public float Wraps(int wheel)
@@ -336,7 +368,7 @@ namespace Tracks
             float across = Vector2.Dot(gap, Ahead(Up)), rise = Vector2.Dot(gap, Upward);
             run.Curve = Mathf.Min(curve * from.Loose, sharpest);
             run.Sag = run.Curve * across * across / 2f;
-            if (across < 0f)
+            if (across < 0f && !HangsFree)
             {
                 // On the underside the track hangs away from the wheels, but not below the ground: neither end turns past the next run.
                 float most = from.Outline && to.Outline ? Mathf.Abs(rise) : 0f;
@@ -531,6 +563,7 @@ namespace Tracks
         {
             while (contacts.Count < turns.Count) contacts.Add(new List<Contact>());
             foreach (List<Contact> list in contacts) list.Clear();
+            free.Clear();
             if (!KeepSides || facing.Count != wheels.Count)
             {
                 facing.Clear();
@@ -544,8 +577,11 @@ namespace Tracks
                     else if (facing[w] == Vector2.zero || !Touch(wheels, w, facing[w])) Touch(wheels, w, Vector2.zero);
                     continue;
                 }
+                bool touches = turns.Exists(t => t.To == w) || (wheels[w].Touch & Sides.Rest) != 0;
                 for (int side = 0; side < 4; side++)
-                    if (((int)wheels[w].Touch & (1 << side)) != 0) Touch(wheels, w, Out(side * Mathf.PI / 2f));
+                    if (((int)wheels[w].Touch & (1 << side)) != 0) touches |= Touch(wheels, w, Out(side * Mathf.PI / 2f));
+                // No track passes the chosen side: it must not run through the wheel.
+                if (!touches) Touch(wheels, w, Vector2.zero);
             }
             foreach (List<Contact> list in contacts) list.Sort((a, b) => a.Along.CompareTo(b.Along));
         }
@@ -574,8 +610,13 @@ namespace Tracks
                 contact = new Contact { Wheel = w, Along = along };
             }
             if (best < 0) return false;
-            contacts[best].Add(contact);
             facing[w] = Out(turns[best].Angle);
+            if (bestDepth > (wheels[w].Free ? NearlyThere : LetGo) && Vector2.Dot(facing[w], Out(Up)) < Downwards)
+            {
+                free.Add(w);
+                return true;
+            }
+            contacts[best].Add(contact);
             return true;
         }
 

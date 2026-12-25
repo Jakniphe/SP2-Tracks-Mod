@@ -82,7 +82,7 @@ namespace Tracks
             Engine engine = Engines.GetOrCreateValue(throttle);
             engine.Powertrain = powertrain;
             engine.Clutch = Clutch(powertrain);
-            if (!engine.Sprockets.Contains(sprocket)) engine.Sprockets.Add(sprocket);
+            if (sprocket != null && !engine.Sprockets.Contains(sprocket)) engine.Sprockets.Add(sprocket);
         }
 
         public static bool TryGet(InputControllerScript throttle, out Engine engine) { return Engines.TryGetValue(throttle, out engine); }
@@ -136,7 +136,10 @@ namespace Tracks
         private static void Postfix(InputControllerScript __instance)
         {
             if (__instance.Active && TurnPower.TryGet(__instance, out TurnPower.Engine engine))
-                Value(__instance) = TurnPower.Throttle(__instance, engine);
+            {
+                float throttle = TurnPower.Throttle(__instance, engine);
+                Value(__instance) = TankGearbox.TryGet(engine.Powertrain.Powertrain?.transmission, out TankGearbox gearbox) ? gearbox.Throttle(throttle) : throttle;
+            }
         }
     }
 

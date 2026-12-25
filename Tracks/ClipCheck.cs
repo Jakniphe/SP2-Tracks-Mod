@@ -13,7 +13,7 @@ namespace Tracks
         private int next, logged;
         private float loggedAt;
 
-        public void Look(Transform craft, Transform root, List<Vector2> pins, int count, float outer, LayerMask ground, Rigidbody hull, System.Func<Vector2, string> near)
+        public void Look(Transform craft, Transform root, List<Vector2> pins, int count, float outer, LayerMask ground, Rigidbody hull, System.Func<Vector2, string> near, Vector2[] lifts)
         {
             if (logged >= MostLogged || count < 2 || hull == null) return;
             for (int n = 0; n < PerFrame; n++)
@@ -32,6 +32,7 @@ namespace Tracks
                     deep = Inside - hits[i].distance;
                     what = hits[i].collider;
                 }
+                if (next < lifts.Length) deep -= (lifts[next].x + lifts[next].y) / 2f;
                 if (deep < Worth || Time.time < loggedAt + 0.5f) continue;
                 loggedAt = Time.time;
                 logged++;

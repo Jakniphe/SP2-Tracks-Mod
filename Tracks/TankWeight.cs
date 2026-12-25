@@ -41,6 +41,41 @@ namespace Tracks
             return weight > 0f ? weight : wheel.WheelCollider.MaxLoad / 2f;
         }
 
+        private const float SameHeight = 0.6f;      // of its suspension's travel: a wheel that hangs higher than this over the lowest one doesn't carry the craft on level ground
+
+        // Which wheels stand on level ground, from how high their lower sides are, m.
+        internal static bool Carries(float bottom, float lowest, float travel) { return bottom - lowest <= SameHeight * travel; }
+
+        // The game shares the craft's weight out among all its wheels, also those that hold the track up or hang above the ground. This gives a wheel its share among those that carry it, as a factor.
+        public static float Correct(BaseWheelScript wheel)
+        {
+            float travel = wheel.WheelCollider.SpringMaxLength, all = 0f, carrying = 0f, lowest = float.PositiveInfinity;
+            if (Weight == null || travel <= 0f) return 1f;
+            List<PartData> parts = new List<PartData>();
+            PartGraph.GetConnectedParts(wheel.PartScript.Part, false, parts);
+            Vector3 middle = new GroupCenterOfMass(parts).CenterOfMass;
+            List<BaseWheelScript> wheels = new List<BaseWheelScript>();
+            foreach (PartData part in parts)
+            {
+                BaseWheelScript found = part.PartScript != null ? part.PartScript.GetModifier<BaseWheelScript>() : null;
+                if (found == null) continue;
+                wheels.Add(found);
+                lowest = Mathf.Min(lowest, Bottom(found));
+            }
+            foreach (BaseWheelScript other in wheels)
+            {
+                float share = 1f / Mathf.Max(1f, Vector3.Distance(other.PartScript.transform.position, middle));
+                all += share;
+                if (other == wheel || Carries(Bottom(other), lowest, travel)) carrying += share;
+            }
+            float factor = carrying > 0f ? Mathf.Max(1f, all) / Mathf.Max(1f, carrying) : 1f;
+            Weight.SetValue(wheel, (float)Weight.GetValue(wheel) * factor);
+            return factor;
+        }
+
+        // In the craft as it was built.
+        private static float Bottom(BaseWheelScript wheel) { return wheel.PartScript.Part.Position.y - wheel.WheelRadius * FlangedWheel.Scale(wheel.PartScript.Part).y; }
+
         // N of a track that lies on the ground and rests on no wheel.
         public static void Lies(AircraftScript aircraft, object track, float laid) { Crafts.GetOrCreateValue(aircraft).Laid[track] = laid; }
 

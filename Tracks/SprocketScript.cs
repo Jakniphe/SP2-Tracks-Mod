@@ -18,6 +18,9 @@ namespace Tracks
         private const float TurnGrip = 0.52f;       // of the friction, for the pull to the outside in a turn; the tracks slide sideways at 0.65
         private const float TurnGain = 11f;
         private const float SpinGain = 14f;
+        private const float StillTurning = 0.02f;   // rad/s more than asked, which the steering leaves alone
+        private const float Standing = 0.5f;        // m/s
+        private const float Straightening = 2f;     // s after the lever is back
         private const float SteerHold = 1.5f;       // of what the ground can turn the sprocket with
         private const float ReverseSpeed = 0.15f;   // m/s of the track, up to which it may change direction
         private const float PivotSpeed = 2.5f;      // m/s, below which the inside track may stop
@@ -26,7 +29,7 @@ namespace Tracks
         private SprocketDrive _drive;
         private TrackClutch _clutch;
         private TurnLever _lever;
-        private float _turnLogged;
+        private float _turnLogged, _steeredAt = float.NegativeInfinity;
         private int _turnsLogged;
         private bool _driven;       // an engine is connected
         private IInputController _brake, _turn;
@@ -34,7 +37,7 @@ namespace Tracks
         private Track _track;
         private float _angle;       // degrees
         private float _side = 1f;   // +1 when the part's X points to the craft's right, -1 when mirrored
-        private bool _turned, _checked;
+        private bool _turned, _checked, _straightens;
         private float _flightTime;
 
         public SprocketData Data { get; internal set; }
@@ -93,8 +96,20 @@ namespace Tracks
             _brake = GetInputController("Brake", controls => controls.Brake);
             _turn = GetInputController("Turn", controls => controls.Roll);
             TurnPower.Join(this);
+            JoinMagicEngine();
             PartScript.Aircraft.OnAircraftStructureChanged += OnBroken;
             _side = (Quaternion.Euler(PartScript.Part.Rotation) * Vector3.right).x < 0f ? -1f : 1f;
+        }
+
+        // The engine builds its powertrain at the end of the first frame, with everything that has asked to join by then.
+        private void JoinMagicEngine()
+        {
+            if (Data.MagicEngineId <= 0 || IsConnectedToEngine) return;
+            PartScript source = PartScript.Aircraft.GetPartById(Data.MagicEngineId)?.PartScript;
+            IMagicPowertrainSource engine = source != null ? source.GetModifierWithInterface<IMagicPowertrainSource>() : null;
+            if (engine == null) return;
+            engine.RegisterSink(this);
+            TracksPlugin.Log.LogInfo("Sprocket #" + PartScript.Part.Id + " takes its power from part #" + Data.MagicEngineId + " without a shaft");
         }
 
         // Still part of the vehicle it was built into.
@@ -144,7 +159,23 @@ namespace Tracks
             // Without an engine, or with it switched off, the track still rolls and brakes.
             if (!_drive.Stepped) _drive.ForwardStep(0f, 0f, frame.DeltaTime);
             _drive.Stepped = false;
+            LogStuck(frame.DeltaTime);
         }
+
+        // An engine pulls at the track and it stands still, for a while.
+        private void LogStuck(float time)
+        {
+            bool stuck = _track != null && Mathf.Abs(_drive.inputTorque) > StuckTorque && Mathf.Abs(TrackSpeed) < 0.05f && BrakeInput < 0.05f && _drive.TurnTorque <= 0f;
+            _stuckFor = stuck ? _stuckFor + time : 0f;
+            if (_stuckFor < 2f || _stucksLogged >= 10) return;
+            _stuckFor = -8f;
+            _stucksLogged++;
+            TracksPlugin.Log.LogInfo("STUCK: sprocket #" + PartScript.Part.Id + " gets " + (_drive.inputTorque / 1000f).ToString("n1") + " kNm, " + (_drive.inputTorque / _drive.PinRadius / 1000f).ToString("n0") + " kN at the track; " + _track.Held());
+        }
+
+        private const float StuckTorque = 100f;     // N m
+        private float _stuckFor;
+        private int _stucksLogged;
 
         private SprocketDrive NewDrive()
         {
@@ -155,7 +186,7 @@ namespace Tracks
         {
             _checked = true;
             if (_driven || !PartScript.Aircraft.IsPrimaryLocalPlayer) return;
-            string message = SprocketPart.Name + " #" + PartScript.Part.Id + " is not connected to an engine.";
+            string message = SprocketPart.Name + " #" + PartScript.Part.Id + " is not connected to an engine. Use drive shafts, or pick a Magic Engine in its settings.";
             FlightSceneScript.Instance.FlightUI.ShowMessage(message);
             TracksPlugin.Log.LogInfo(message);
         }
@@ -215,18 +246,60 @@ namespace Tracks
         private void Steer()
         {
             _lever.Step(_turn.Value, Time.fixedDeltaTime);
-            float turn = Mathf.Clamp01(_lever.Now * _side);
+            float asked = _lever.Now * _side, turn = Mathf.Clamp01(asked);
             _drive.TurnTorque = turn > 0f ? SteerBrake : 0f;
             _drive.TurnSpeed = 0f;
             _drive.GivenPower = 0f;
+            _straightens = false;
             if (Spin(_clutch != null && _clutch.Spinning && _track != null && _lever.Now != 0f)) return;
-            if (_lever.Now == 0f || _track == null || !_track.Moving(_side, out float speed, out float turning, out float offset)) return;
+            if (_track == null || !_track.Moving(_side, out float speed, out float turning, out float offset)) return;
+            _straightens = Straightens(asked, speed, turning, offset);
+            if (_straightens) return;
+            // The other track is held back to end the turn: this one takes its power.
+            SprocketScript other = TurnPower.Opposite(this);
+            if (other != null && other._straightens)
+            {
+                _drive.TurnTorque = 0f;
+                _drive.GivenPower = TurnPower.FromInside(this);
+                return;
+            }
+            if (_lever.Now == 0f) return;
             if (turn > 0f)
             {
                 _drive.TurnSpeed = InsideSpeed(turn, Mathf.Clamp01(_lever.Expected * _side), Data.TurnSpeed, speed, turning, offset, _track.Grip.Friction);
                 LogTurn(turn, speed, turning, offset);
             }
             else _drive.GivenPower = TurnPower.FromInside(this) * PassedOn(Mathf.Clamp01(-_lever.Now * _side), Data.TurnSpeed, speed, -turning, _track.Grip.Friction);
+        }
+
+        // Once the tank turns more than asked, or goes on turning when the lever is back, this track is the one that holds it, whichever side it is on.
+        private bool Straightens(float asked, float speed, float turning, float offset)
+        {
+            // Only a turn that the tracks made: a half-track also steers with its wheels.
+            if (_lever.Now != 0f) _steeredAt = Time.fixedTime;
+            else if (Time.fixedTime - _steeredAt > Straightening) return false;
+            float expected = _lever.Expected * _side;
+            if (Mathf.Abs(speed) < Standing)
+            {
+                // Hardly moving: both tracks stop, unless the pilot drives off.
+                if (asked != 0f || Mathf.Abs(turning) < StillTurning || _clutch != null && !_clutch.HandsOff) return false;
+                _drive.TurnTorque = SteerBrake;
+                _drive.TurnSpeed = 0f;
+                return true;
+            }
+            if (!TooFar(asked, expected, Data.TurnSpeed, speed, turning, _track.Grip.Friction)) return false;
+            _drive.TurnTorque = SteerBrake;
+            _drive.TurnSpeed = InsideSpeed(asked, expected, Data.TurnSpeed, speed, turning, offset, _track.Grip.Friction);
+            return true;
+        }
+
+        // The tank turns away from this track's side, more than asked.
+        internal static bool TooFar(float turn, float expected, float fastest, float speed, float turning, float friction)
+        {
+            if (turn > 0f) return false;
+            speed = Mathf.Abs(speed);
+            float wanted = WantedTurn(turn, fastest, speed, friction);
+            return wanted + TurnGain * (WantedTurn(expected, fastest, speed, friction) - turning) > TurnGain * StillTurning;
         }
 
         // Once a second while spinning on the spot.
@@ -301,6 +374,13 @@ namespace Tracks
             DrawTest.Working.Start();
             _track.Update(_angle * Mathf.Deg2Rad);
             DrawTest.Working.Stop();
+        }
+
+        // The height of the track's ground side over a floor, once the track is laid.
+        internal bool Lowest(Transform floor, out float height)
+        {
+            height = float.PositiveInfinity;
+            return _track != null && _track.Lowest(floor, out height);
         }
 
         private void LeadBogies() { foreach (BogieData bogie in Flanged()) bogie.Script.Lead(this); }

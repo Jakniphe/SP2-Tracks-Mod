@@ -9,7 +9,7 @@ namespace Tracks
     [Serializable]
     public class SprocketDrive : PowertrainComponent
     {
-        private const float BearingTorque = 20f;
+        private const float BearingTorque = 20f, BearingRadius = 0.3f;      // N m of a tank's sprocket, and its size (m); smaller ones have smaller bearings
         private const float ShaftGive = 0.1f;       // s, the twist of the shafts and gears between engine and track
         private const float PassedOn = 0.9f;        // the rest heats the gears
         private const float MostGiven = 40000f;     // N m, or what the ground can hold
@@ -91,7 +91,9 @@ namespace Tracks
             return -load;
         }
 
-        private float Friction => Mathf.Max(0f, BrakeTorque) + BearingTorque + (Grip != null ? Grip.Rolling * PinRadius : 0f);
+        private float Bearings => BearingTorque * Mathf.Min(1f, Mathf.Pow(PinRadius / BearingRadius, 3f));
+
+        private float Friction => Mathf.Max(0f, BrakeTorque) + Bearings + (Grip != null ? Grip.Rolling * PinRadius : 0f);
 
         // The speed at the end of the step. The ground pushes back harder the faster the belt runs, and so strongly that only the end speed gives a steady answer.
         private float Next(float torque, float turning, float dt)

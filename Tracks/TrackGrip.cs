@@ -20,17 +20,19 @@ namespace Tracks
             public Vector2 Force;       // on the tank
         }
 
-        private const float RoadHold = 0.45f;           // friction of a very small track on road
+        private const float RoadHold = 0.45f;           // what a bigger track adds to
+        private const float LeastHold = 0.8f;           // friction of a small track on road: its edges bite as well as a tank's
         private const float MoreAtMost = 0.2f;          // than 1, for the biggest tracks
         private const float SideHold = 0.65f;           // compared with along the track
         private const float FullShear = 0.02f;          // m, where the track starts to slide
         private const float Damping = 0.4f;             // of the tank rocking on the shear
-        private const float RollingResistance = 0.035f; // of the load: pins, wheels and ground
+        internal const float RollingResistance = 0.035f; // of the load: pins, wheels and ground
         private const float Gravity = 9.81f;
 
         public readonly List<Contact> Contacts = new List<Contact>();
 
         public float Length;                            // of track on the ground
+        public float Jam;                               // N, what it takes to pull the track round more while the ground stretches it
         public float Width;
         public float Firmness = 1f;                     // below 1 when the body the track pushes on is much lighter than the load on the wheels
 
@@ -39,7 +41,7 @@ namespace Tracks
         {
             get
             {
-                float friction = RoadHold * (1f + Mathf.Log(1f + Length * Width));
+                float friction = Mathf.Max(LeastHold, RoadHold * (1f + Mathf.Log(1f + Length * Width)));
                 return friction <= 1f ? friction : 1f + MoreAtMost * (1f - Mathf.Exp((1f - friction) / MoreAtMost));
             }
         }
@@ -51,7 +53,7 @@ namespace Tracks
             {
                 float load = 0f;
                 foreach (Contact c in Contacts) if (c.Touching) load += c.Load;
-                return load * RollingResistance;
+                return load * RollingResistance + Jam;
             }
         }
 
@@ -63,6 +65,17 @@ namespace Tracks
                 float pull = 0f;
                 foreach (Contact c in Contacts) if (c.Touching) pull += c.Load * c.Slope;
                 return pull;
+            }
+        }
+
+        // What sliding sideways takes in a turn, W.
+        public float Scrub
+        {
+            get
+            {
+                float power = 0f;
+                foreach (Contact c in Contacts) if (c.Touching) power += Mathf.Max(0f, -c.Force.y * c.Speed.y);
+                return power;
             }
         }
 

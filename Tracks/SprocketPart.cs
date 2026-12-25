@@ -191,12 +191,15 @@ namespace Tracks
     [HarmonyPatch(typeof(PartTypeList), "LoadXml")]
     internal static class PartTypePatch
     {
-        private static void Postfix(PartTypeList __instance)
+        private static void Postfix(PartTypeList __instance, string xml)
         {
             try
             {
                 __instance.LoadModPart(SprocketPart.PartTypeXml(), null);
                 foreach (BogieShape shape in BogieShape.All) __instance.LoadModPart(BogiePart.PartTypeXml(shape), null);
+                XElement transmission = TransmissionPart.PartTypeXml(xml);
+                if (transmission != null) __instance.LoadModPart(transmission, null);
+                else TracksPlugin.Log.LogError("The game's transmission wasn't found, so there is no " + TransmissionPart.Name);
                 TracksPlugin.Log.LogInfo(SprocketPart.Name + " and " + BogieShape.All.Length + " bogies added to the game's part types");
             }
             catch (Exception e) { TracksPlugin.Log.LogError("Couldn't add the part type: " + e); }
@@ -209,24 +212,27 @@ namespace Tracks
     {
         private static void Postfix(List<Type> __result)
         {
-            foreach (Type ours in new[] { typeof(SprocketData), typeof(BogieData) })
+            foreach (Type ours in new[] { typeof(SprocketData), typeof(BogieData), typeof(TransmissionData) })
                 if (!__result.Contains(ours)) __result.Add(ours);
         }
     }
 
-    // The Track Sprocket section goes above the first input section (Brake).
+    // The sections of the sprocket and the transmission go above the first input section (Brake).
     [HarmonyPatch(typeof(PartPropertiesPanelScript), nameof(PartPropertiesPanelScript.InitializeDesignerPanel))]
     internal static class PanelOrderPatch
     {
         private static void Postfix(List<GenericPartPropertiesScript> ____partProperties)
         {
-            int ours = ____partProperties.FindIndex(p => p.ModifierType == typeof(SprocketData));
-            int input = ____partProperties.FindIndex(p => p.ModifierType == typeof(InputControllerData));
-            if (input < 0 || ours < input) return;
-            GenericPartPropertiesScript section = ____partProperties[ours];
-            section.transform.SetSiblingIndex(____partProperties[input].transform.GetSiblingIndex());
-            ____partProperties.RemoveAt(ours);
-            ____partProperties.Insert(input, section);
+            foreach (Type type in new[] { typeof(SprocketData), typeof(TransmissionData) })
+            {
+                int ours = ____partProperties.FindIndex(p => p.ModifierType == type);
+                int input = ____partProperties.FindIndex(p => p.ModifierType == typeof(InputControllerData));
+                if (input < 0 || ours < input) continue;
+                GenericPartPropertiesScript section = ____partProperties[ours];
+                section.transform.SetSiblingIndex(____partProperties[input].transform.GetSiblingIndex());
+                ____partProperties.RemoveAt(ours);
+                ____partProperties.Insert(input, section);
+            }
         }
     }
 
@@ -237,11 +243,13 @@ namespace Tracks
         private static void Postfix(PartType __instance, PartData part, XElement partElement, int aircraftXmlVersion, List<PartModifierData> modifiers)
         {
             BogieShape bogie = BogiePart.ShapeOf(__instance);
-            PartModifierData data = SprocketPart.Is(__instance) ? new SprocketData { Part = part } : bogie != null ? new BogieData(bogie) { Part = part } : (PartModifierData)null;
+            PartModifierData data = SprocketPart.Is(__instance) ? new SprocketData { Part = part } : bogie != null ? new BogieData(bogie) { Part = part } :
+                TransmissionPart.Is(__instance) ? new TransmissionData { Part = part } : (PartModifierData)null;
             if (data == null) return;
             modifiers.Add(data);
             XElement state = partElement.Element(data.StateElementName);
             if (state != null) data.RestoreFromState(state, aircraftXmlVersion);
+            (data as TransmissionData)?.Lead(modifiers);
         }
     }
 
@@ -266,13 +274,16 @@ namespace Tracks
         {
             try
             {
-                int after = -1;
+                int after = -1, transmission = -1;
                 for (int i = 0; i < __instance.Parts.Count; i++)
                 {
                     if (__instance.Parts[i].Name == SprocketPart.Name) return;
                     if (__instance.Parts[i].Name == "Offroad Wheel") after = i;
+                    if (__instance.Parts[i].Name == "Transmission") transmission = i;
                 }
+                DesignerPart below = transmission >= 0 ? __instance.Parts[transmission] : null;
                 __instance.Parts.InsertRange(after >= 0 ? after + 1 : __instance.Parts.Count, new[] { SprocketPart.ListEntry() }.Concat(BogieShape.All.Select(BogiePart.ListEntry)));
+                __instance.Parts.Insert(below != null ? __instance.Parts.IndexOf(below) + 1 : __instance.Parts.Count, TransmissionPart.ListEntry());
             }
             catch (Exception e) { TracksPlugin.Log.LogError("Couldn't add to the part list: " + e); }
         }

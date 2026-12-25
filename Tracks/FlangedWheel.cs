@@ -20,7 +20,7 @@ namespace Tracks
         private static readonly FieldInfo Shape = typeof(JWheelScript).GetField("_wheelScaleRoot", Own), Caliper = typeof(JWheelScript).GetField("_brakeCaliper", Own);
 
         // The settings of the stock wheel.
-        public static float Size(BogieData bogie) { return bogie.WheelRadius * bogie.Size / RadiusPart; }
+        public static float Size(BogieData bogie) { return bogie.RollRadius * bogie.Size / RadiusPart; }
         public static float Width(BogieData bogie) { return (bogie.RailOut + 0.003f) * 2f * bogie.Size / (Size(bogie) * WidthPart); }
 
         public static void Fit(JWheelScript wheel, BogieData bogie)
@@ -71,6 +71,7 @@ namespace Tracks
         {
             BogieData bogie = __instance is JWheelScript ? BogieData.Under(__instance.PartScript.Part) : null;
             if (bogie == null || __instance.WheelCollider == null || __instance.WheelCollider.SpringMaxLength <= 0f) return;
+            __instance.WheelCollider.SpringMaxForce *= TankWeight.Correct(__instance);
             float weight = TankWeight.AtRest(__instance);
             if (bogie.Shape.Single) __instance.WheelCollider.MaxLoad = 2f * weight;
             __instance.WheelCollider.DamperBumpRate = __instance.WheelCollider.DamperReboundRate = bogie.Damper * BogieMotion.DamperRate(weight, __instance.WheelCollider.SpringMaxForce, __instance.WheelCollider.SpringMaxLength);
