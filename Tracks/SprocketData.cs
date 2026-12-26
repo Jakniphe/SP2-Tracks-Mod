@@ -25,9 +25,9 @@ namespace Tracks
     }
 
     // A sprocket with one of its tracks, as saved in the craft file.
-    public enum SprocketStyle { American, Czechoslovak, GermanLight, GermanHeavy, FrenchLight, FrenchHeavy, FrenchPostwar, RussianLight, RussianNotched, RussianMedium, RussianHeavy, British, BritishInfantry, BritishWwi, AmericanE8, BritishRail }
+    public enum SprocketStyle { American, Czechoslovak, GermanLight, GermanHeavy, FrenchLight, FrenchHeavy, FrenchPostwar, RussianLight, RussianNotched, RussianMedium, RussianHeavy, British, BritishInfantry, BritishWwi, AmericanE8, BritishRail, FrenchLightRail, FrenchHeavyRail, BritishInfantryRail, RussianNotchedRail, RussianLightDouble, RussianNotchedDouble, GermanHeavySingle, GermanHeavyRail, JapaneseHeavy, JapaneseHeavySingle, JapaneseHeavyRail }
 
-    public enum Country { American, German, Czechoslovak, French, Russian, British }
+    public enum Country { American, German, Czechoslovak, French, Russian, British, Japanese }
 
     public enum AmericanTrack { Rubber, [Description("E8 Steel")] E8 }
 
@@ -35,7 +35,15 @@ namespace Tracks
 
     public enum RibbedGuides { Single, Rail }
 
+    public enum DoubleOrRail { Double, Rail }
+
+    public enum SingleOrDouble { Single, Double }
+
+    public enum AnyGuides { Single, Double, Rail }
+
     public enum TrackWeight { Light, Heavy }
+
+    public enum JapaneseTrack { Heavy }
 
     public enum FrenchTrack { Light, Heavy, Postwar }
 
@@ -49,47 +57,62 @@ namespace Tracks
     [PartModifierDesignerHeader("Track Sprocket")]
     public class SprocketData : PartModifierData, IModifierWithOutputs, IPartIDChangedListener, ISelectPartPropertyModifier
     {
-        private const float MinRussianWidth = 0.24f, MinBritishWidth = 0.42f, MinInfantryWidth = 0.54f, MinWwiWidth = 0.46f, MinFrenchWidth = 0.35f, MinWidth = 0.385f, MaxWidth = 1f, MinScale = 0.5f, MaxScale = 3f, MostScale = 10f, MostWidth = 3f, MostStandOff = 3f;     // the last three only by the part's own scale
+        private const float MinRussianWidth = 0.24f, MinBritishWidth = 0.42f, MinInfantryWidth = 0.54f, MinWwiWidth = 0.46f, MinFrenchWidth = 0.35f, MinHeavyRailWidth = 0.395f, MinNotchedRailWidth = 0.36f, MinJapaneseWidth = 0.51f, MinWidth = 0.385f, MaxWidth = 1f, MinScale = 0.5f, MaxScale = 3f, MostScale = 10f, MostWidth = 3f, MostStandOff = 3f;     // the last three only by the part's own scale
         private const float MaxSlack = 0.4f;
         private const float MinTurn = 10f, MaxTurn = 90f, StandardTurn = 60f;       // degrees a second
         private const int MinSteelTeeth = 12;
         private const float MinBrake = 5000f, MaxBrake = 150000f, MostBrake = 1e8f, BrakeStep = 5000f;
 
-        [DesignerPropertySlider(MinBrake, MaxBrake, 30, Label = "Brake Torque", Order = 10, Tooltip = "The most the sprocket's brake can hold, with the Brake input all the way on. Steering has a brake of its own.")]
+        [DesignerPropertySlider(MinBrake, MaxBrake, 30, Label = "Brake Torque", Order = 13, Tooltip = "The most the sprocket's brake can hold, with the Brake input all the way on. Steering has a brake of its own.")]
         private float _brakeTorque = 40000f;
 
-        [DesignerPropertyPartId(Label = "Magic Engine", Order = 9, MustBeConnected = true, StartMessage = "Select a transmission, gearbox or engine to power this sprocket.", NoOptionsMessage = "There is no engine, transmission or gearbox for this sprocket.", Tooltip = "Drives the sprocket straight from a transmission, gearbox or engine, without drive shafts or a differential. Pick the same one for the sprockets on both sides: they share its pull as with a differential. A sprocket with a drive shaft on its hub uses that instead.")]
+        [DesignerPropertyPartId(Label = "Magic Engine", Order = 10, Header = "Drive", MustBeConnected = true, StartMessage = "Select a transmission, gearbox or engine to power this sprocket.", NoOptionsMessage = "There is no engine, transmission or gearbox for this sprocket.", Tooltip = "Drives the sprocket straight from a transmission, gearbox or engine, without drive shafts or a differential. Pick the same one for the sprockets on both sides: they share its pull as with a differential. A sprocket with a drive shaft on its hub uses that instead.")]
         private int _magicEngineId;
 
-        [DesignerPropertyToggleButton(Label = "Steering", Order = 9, Tooltip = "Brake: Turn alone swings the craft round one held track. Neutral: Turn alone drives the tracks against each other and spins the craft on the spot. With throttle both turn the same way. Neutral needs a gearbox, and the same setting on both sides.")]
+        [DesignerPropertyToggleButton(Label = "Steering", Order = 11, Tooltip = "Brake: Turn alone swings the craft round one held track. Neutral: Turn alone drives the tracks against each other and spins the craft on the spot. With throttle both turn the same way. Neutral needs a gearbox, and the same setting on both sides.")]
         private SteeringKind _steering = SteeringKind.Brake;
 
-        [DesignerPropertySlider(MinTurn, MaxTurn, 17, Label = "Turn Speed", Order = 10, Tooltip = "How fast the craft turns with the Turn input all the way on. The engine has to be strong enough for it, and at speed the ground's grip sets the limit. Both sprockets need the same.")]
+        [DesignerPropertySlider(MinTurn, MaxTurn, 17, Label = "Turn Speed", Order = 12, Tooltip = "How fast the craft turns with the Turn input all the way on. The engine has to be strong enough for it, and at speed the ground's grip sets the limit. Both sprockets need the same.")]
         private float _turnSpeed = StandardTurn;
 
-        [DesignerPropertyToggleButton(Label = "Style", Order = 2, Header = "Style", Tooltip = "The country the sprocket and its tracks look like. American: a toothed plate with a wavy opening, bolted onto a bowl-shaped hub, for rubber or steel links. German: eight open spokes and a domed hub, for steel links. Czechoslovak: a dished plate with round holes, for steel links with one guide in the middle. French: a closed riveted disc and a bolted cap. Russian: a cast wheel with thick ribs, for steel links with one or two guides. British: a flat rim that steps down into a bowl, and a ring of small bolts, for steel links with one guide or with two rails.")]
+        [DesignerPropertyDropdown(Label = "Style", Order = 2, Header = "Style", Tooltip = "The country the sprocket and its tracks look like. American: a toothed plate with a wavy opening, bolted onto a bowl-shaped hub, for rubber or steel links. German: eight open spokes and a domed hub, for steel links. Czechoslovak: a dished plate with round holes, for steel links with one guide in the middle. French: a closed riveted disc and a bolted cap. Russian: a cast wheel with thick ribs, for steel links with one or two guides. British: a flat rim that steps down into a bowl, and a ring of small bolts, for steel links with one guide or with two rails. Japanese: the German wheel on a narrower track.")]
         private Country _country = Country.American;
 
-        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Rubber: shoes with rubber pads, as on most Shermans. E8 Steel: broad steel links in two halves with a zigzag ridge and one guide in the middle, as on the M4A3E8 Sherman.")]
+        [DesignerPropertyDropdown(Label = "Track", Order = 3, Tooltip = "Rubber: shoes with rubber pads, as on most Shermans. E8 Steel: broad steel links in two halves with a zigzag ridge and one guide in the middle, as on the M4A3E8 Sherman.")]
         private AmericanTrack _american = AmericanTrack.Rubber;
 
         [DesignerPropertyToggleButton(Label = "Guides", Order = 4, Tooltip = "Double: the wheels run between two guides on each link. Single: one guide in the middle, for wheels in pairs with a gap between them.")]
         private GuideCount _guides = GuideCount.Double;
 
-        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Light: a narrow open link with one guide, as on early Panzers. Heavy: a broad link with two guides, as on the Panther and Tiger.")]
+        [DesignerPropertyDropdown(Label = "Track", Order = 3, Tooltip = "Light: a narrow open link with one guide, as on early Panzers. Heavy: a broad link with a row of waffles and a tall ridge, as on the Tiger.")]
         private TrackWeight _weight = TrackWeight.Light;
 
-        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Light: short steel links with one zigzag bar and one guide, as on the Somua S35. Heavy: a broad ridge on each link and two guides, as on the Char B1; Scale 140% gives its real size. Postwar: a rubber pad between two steel bars and two guides, as on the AMX-13 and AMX-30.")]
+        [DesignerPropertyDropdown(Label = "Track", Order = 3, Tooltip = "Light: short steel links with one zigzag bar and one guide, as on the Somua S35. Heavy: a broad ridge on each link and two guides, as on the Char B1; Scale 140% gives its real size. Postwar: a rubber pad between two steel bars and two guides, as on the AMX-13 and AMX-30.")]
         private FrenchTrack _french = FrenchTrack.Light;
 
-        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Light: long flat plates, as on the BT-2, on a wheel with rollers that push the guides. Light Notched: shorter flat plates with a notch in each side for a toothed wheel. Medium: a cast waffle pattern, in the manner of the T-34. Heavy: broad links with two ridged halves side by side and two guides.")]
+        [DesignerPropertyDropdown(Label = "Track", Order = 3, Tooltip = "Light: long flat plates, as on the BT-2, on a wheel with rollers that push the guides. Light Notched: shorter flat plates with a notch in each side for a toothed wheel. Medium: a cast waffle pattern, in the manner of the T-34. Heavy: broad links with two ridged halves side by side and two guides.")]
         private RussianTrack _russian = RussianTrack.Light;
 
-        [DesignerPropertyToggleButton(Label = "Track", Order = 3, Tooltip = "Ribbed: short links with a round bar across and five ribs, in the manner of the Centurion and Crusader. Infantry: long broad links with one big flat shoe whose ends sweep up, in the manner of the Churchill. WWI: flat bolted plates with a low ridge front and back, on two rails, in the manner of the Mark I to V.")]
+        [DesignerPropertyDropdown(Label = "Track", Order = 3, Tooltip = "Ribbed: short links with a round bar across and five ribs, in the manner of the Centurion and Crusader. Infantry: long broad links with one big flat shoe whose ends sweep up, in the manner of the Churchill. WWI: flat bolted plates with a low ridge front and back, on two rails, in the manner of the Mark I to V.")]
         private BritishTrack _british = BritishTrack.Ribbed;
+
+        [DesignerPropertyDropdown(Label = "Track", Order = 3, Tooltip = "Heavy: a row of waffles and a tall ridge, as on the heavy German track, but cut off straight at the sides.")]
+        private JapaneseTrack _japanese = JapaneseTrack.Heavy;
 
         [DesignerPropertyToggleButton(Label = "Guides", Order = 4, Tooltip = "Single: one guide in the middle, for wheels in pairs with a gap between them. Rail: flat plates that hang from two rails, for the flanged wheels of the Churchill Bogie.")]
         private RibbedGuides _ribbedGuides = RibbedGuides.Single;
+
+        [DesignerPropertyToggleButton(Label = "Guides", Order = 4, Tooltip = "Double: the wheels run between two guides on each link. Rail: flat plates that hang from two rails, for the flanged wheels of the Churchill Bogie.")]
+        private DoubleOrRail _heavyGuides = DoubleOrRail.Double;
+
+        [DesignerPropertyToggleButton(Label = "Guides", Order = 4, Tooltip = "Single: one guide in the middle, for wheels in pairs with a gap between them. Double: the wheels run between two guides on each link.")]
+        private SingleOrDouble _lightGuides = SingleOrDouble.Single;
+
+        [DesignerPropertyToggleButton(Label = "Guides", Order = 4, Tooltip = "Single: one guide in the middle, for wheels in pairs with a gap between them. Double: the wheels run between two guides on each link. Rail: flat plates that hang from two rails, for the flanged wheels of the Churchill Bogie.")]
+        private AnyGuides _notchedGuides = AnyGuides.Single;
+
+        [DesignerPropertyToggleButton(Label = "Guides", Order = 4, Tooltip = "Single: one guide in the middle, for wheels in pairs with a gap between them. Double: the wheels run between two guides on each link. Rail: flat plates that hang from two rails, for the flanged wheels of the Churchill Bogie.")]
+        private AnyGuides _waffleGuides = AnyGuides.Double;
 
         [DesignerPropertySlider(TrackSize.MinTeeth, TrackSize.MaxTeeth, TrackSize.MaxTeeth - TrackSize.MinTeeth + 1, Label = "Teeth", Order = 5, Tooltip = "More teeth make a bigger sprocket. The links keep their size.")]
         private int _teeth = TrackSize.StandardTeeth;
@@ -116,6 +139,15 @@ namespace Tracks
         [DesignerPropertySlider(MinFrenchWidth, MaxWidth, 131, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. Between two guides, the room for wheels grows with it.")]
         private float FrenchWidth { get => _width; set => _width = value; }
 
+        [DesignerPropertySlider(MinHeavyRailWidth, MaxWidth, 122, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The rails move apart with it.")]
+        private float HeavyRailWidth { get => _width; set => _width = value; }
+
+        [DesignerPropertySlider(MinNotchedRailWidth, MaxWidth, 129, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The rails move apart with it.")]
+        private float NotchedRailWidth { get => _width; set => _width = value; }
+
+        [DesignerPropertySlider(MinJapaneseWidth, MaxWidth, 99, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket. The room for wheels beside or between the guides grows with it.")]
+        private float JapaneseWidth { get => _width; set => _width = value; }
+
         [DesignerPropertySlider(MinRussianWidth, MaxWidth, 153, Label = "Track Width", Order = 6, Tooltip = "Widens the links and the sprocket.")]
         private float RussianWidth { get => _width; set => _width = value; }
 
@@ -132,13 +164,13 @@ namespace Tracks
         internal const float MaxStandOff = 0.30f;
         internal const int StandOffSteps = 61;
 
-        [DesignerPropertySlider(0f, MaxStandOff, StandOffSteps, Label = "Stand-off", Order = 6, Tooltip = "Pushes the sprocket and its track further out from the hull. Its flange stays on the hull. Bogies with the same Track Width and Stand-off line up with it.")]
+        [DesignerPropertySlider(0f, MaxStandOff, StandOffSteps, Label = "Stand-off", Order = 7, Tooltip = "Pushes the sprocket and its track further out from the hull. Its flange stays on the hull. Bogies with the same Track Width and Stand-off line up with it.")]
         private float _standOff;
 
-        [DesignerPropertySlider(MinScale, MaxScale, 51, Label = "Scale", Order = 7, Tooltip = "Makes the links and the sprocket bigger or smaller as a whole.")]
+        [DesignerPropertySlider(MinScale, MaxScale, 51, Label = "Scale", Order = 8, Tooltip = "Makes the links and the sprocket bigger or smaller as a whole.")]
         private float _scale = 1f;
 
-        [DesignerPropertySlider(0f, MaxSlack, 41, Exponent = 1.5f, Label = "Track Slack", Order = 8, Tooltip = "Extra track length. It hangs between the wheels, most in the longest gaps, and lies on wheels under it.")]
+        [DesignerPropertySlider(0f, MaxSlack, 41, Exponent = 1.5f, Label = "Track Slack", Order = 9, Tooltip = "Extra track length. It hangs between the wheels, most in the longest gaps, and lies on wheels under it.")]
         private float _slack = 0f;
 
         [DesignerPropertyButton(Label = "Edit Track", Style = ButtonStyle.Primary, Order = 0, Tooltip = "Pick the wheels the track runs round.")]
@@ -163,21 +195,55 @@ namespace Tracks
 
         private SprocketStyle Style
         {
-            get => _country == Country.American ? (_american == AmericanTrack.E8 ? SprocketStyle.AmericanE8 : SprocketStyle.American) : _country == Country.Czechoslovak ? SprocketStyle.Czechoslovak :
-                _country == Country.French ? SprocketStyle.FrenchLight + (int)_french :
-                _country == Country.Russian ? SprocketStyle.RussianLight + (int)_russian :
-                _country == Country.British ? (_british == BritishTrack.Ribbed && _ribbedGuides == RibbedGuides.Rail ? SprocketStyle.BritishRail : SprocketStyle.British + (int)_british) :
-                _weight == TrackWeight.Heavy ? SprocketStyle.GermanHeavy : SprocketStyle.GermanLight;
+            get
+            {
+                bool rail = _ribbedGuides == RibbedGuides.Rail;
+                switch (_country)
+                {
+                    case Country.American: return _american == AmericanTrack.E8 ? SprocketStyle.AmericanE8 : SprocketStyle.American;
+                    case Country.Czechoslovak: return SprocketStyle.Czechoslovak;
+                    case Country.French:
+                        if (_french == FrenchTrack.Postwar) return SprocketStyle.FrenchPostwar;
+                        if (_french == FrenchTrack.Heavy) return _heavyGuides == DoubleOrRail.Rail ? SprocketStyle.FrenchHeavyRail : SprocketStyle.FrenchHeavy;
+                        return rail ? SprocketStyle.FrenchLightRail : SprocketStyle.FrenchLight;
+                    case Country.Russian:
+                        if (_russian == RussianTrack.Light) return _lightGuides == SingleOrDouble.Double ? SprocketStyle.RussianLightDouble : SprocketStyle.RussianLight;
+                        if (_russian == RussianTrack.Notched) return _notchedGuides == AnyGuides.Double ? SprocketStyle.RussianNotchedDouble : _notchedGuides == AnyGuides.Rail ? SprocketStyle.RussianNotchedRail : SprocketStyle.RussianNotched;
+                        return _russian == RussianTrack.Heavy ? SprocketStyle.RussianHeavy : SprocketStyle.RussianMedium;
+                    case Country.British:
+                        if (_british == BritishTrack.Wwi) return SprocketStyle.BritishWwi;
+                        if (_british == BritishTrack.Infantry) return rail ? SprocketStyle.BritishInfantryRail : SprocketStyle.BritishInfantry;
+                        return rail ? SprocketStyle.BritishRail : SprocketStyle.British;
+                    case Country.Japanese when _japanese == JapaneseTrack.Heavy:
+                        return _waffleGuides == AnyGuides.Single ? SprocketStyle.JapaneseHeavySingle : _waffleGuides == AnyGuides.Rail ? SprocketStyle.JapaneseHeavyRail : SprocketStyle.JapaneseHeavy;
+                    default:
+                        if (_weight == TrackWeight.Light) return SprocketStyle.GermanLight;
+                        return _waffleGuides == AnyGuides.Single ? SprocketStyle.GermanHeavySingle : _waffleGuides == AnyGuides.Rail ? SprocketStyle.GermanHeavyRail : SprocketStyle.GermanHeavy;
+                }
+            }
             set
             {
                 _american = value == SprocketStyle.AmericanE8 ? AmericanTrack.E8 : AmericanTrack.Rubber;
-                _country = value == SprocketStyle.American || value == SprocketStyle.AmericanE8 ? Country.American : value == SprocketStyle.Czechoslovak ? Country.Czechoslovak : 
-                    value >= SprocketStyle.British ? Country.British : value >= SprocketStyle.RussianLight ? Country.Russian : value >= SprocketStyle.FrenchLight ? Country.French : Country.German;
-                _weight = value == SprocketStyle.GermanHeavy ? TrackWeight.Heavy : TrackWeight.Light;
-                _french = _country == Country.French ? (FrenchTrack)(value - SprocketStyle.FrenchLight) : FrenchTrack.Light;
-                _russian = _country == Country.Russian ? (RussianTrack)(value - SprocketStyle.RussianLight) : RussianTrack.Light;
-                _ribbedGuides = value == SprocketStyle.BritishRail ? RibbedGuides.Rail : RibbedGuides.Single;
-                _british = _country == Country.British && value != SprocketStyle.BritishRail ? (BritishTrack)(value - SprocketStyle.British) : BritishTrack.Ribbed;
+                _weight = value == SprocketStyle.GermanHeavy || value == SprocketStyle.GermanHeavySingle || value == SprocketStyle.GermanHeavyRail ? TrackWeight.Heavy : TrackWeight.Light;
+                _french = value == SprocketStyle.FrenchHeavy || value == SprocketStyle.FrenchHeavyRail ? FrenchTrack.Heavy : value == SprocketStyle.FrenchPostwar ? FrenchTrack.Postwar : FrenchTrack.Light;
+                _russian = value == SprocketStyle.RussianNotched || value == SprocketStyle.RussianNotchedDouble || value == SprocketStyle.RussianNotchedRail ? RussianTrack.Notched :
+                    value == SprocketStyle.RussianMedium ? RussianTrack.Medium : value == SprocketStyle.RussianHeavy ? RussianTrack.Heavy : RussianTrack.Light;
+                _british = value == SprocketStyle.BritishInfantry || value == SprocketStyle.BritishInfantryRail ? BritishTrack.Infantry : value == SprocketStyle.BritishWwi ? BritishTrack.Wwi : BritishTrack.Ribbed;
+                _ribbedGuides = value == SprocketStyle.BritishRail || value == SprocketStyle.BritishInfantryRail || value == SprocketStyle.FrenchLightRail ? RibbedGuides.Rail : RibbedGuides.Single;
+                _heavyGuides = value == SprocketStyle.FrenchHeavyRail ? DoubleOrRail.Rail : DoubleOrRail.Double;
+                _lightGuides = value == SprocketStyle.RussianLightDouble ? SingleOrDouble.Double : SingleOrDouble.Single;
+                _notchedGuides = value == SprocketStyle.RussianNotchedDouble ? AnyGuides.Double : value == SprocketStyle.RussianNotchedRail ? AnyGuides.Rail : AnyGuides.Single;
+                _waffleGuides = value == SprocketStyle.GermanHeavySingle || value == SprocketStyle.JapaneseHeavySingle ? AnyGuides.Single : value == SprocketStyle.GermanHeavyRail || value == SprocketStyle.JapaneseHeavyRail ? AnyGuides.Rail : AnyGuides.Double;
+                switch (value)
+                {
+                    case SprocketStyle.American: case SprocketStyle.AmericanE8: _country = Country.American; break;
+                    case SprocketStyle.Czechoslovak: _country = Country.Czechoslovak; break;
+                    case SprocketStyle.GermanLight: case SprocketStyle.GermanHeavy: case SprocketStyle.GermanHeavySingle: case SprocketStyle.GermanHeavyRail: _country = Country.German; break;
+                    case SprocketStyle.JapaneseHeavy: case SprocketStyle.JapaneseHeavySingle: case SprocketStyle.JapaneseHeavyRail: _country = Country.Japanese; break;
+                    case SprocketStyle.British: case SprocketStyle.BritishInfantry: case SprocketStyle.BritishWwi: case SprocketStyle.BritishRail: case SprocketStyle.BritishInfantryRail: _country = Country.British; break;
+                    case SprocketStyle.FrenchLight: case SprocketStyle.FrenchHeavy: case SprocketStyle.FrenchPostwar: case SprocketStyle.FrenchLightRail: case SprocketStyle.FrenchHeavyRail: _country = Country.French; break;
+                    default: _country = Country.Russian; break;
+                }
             }
         }
 
@@ -192,6 +258,25 @@ namespace Tracks
         internal int[] ShoePaint => Rubber ? new[] { 3, 4, 5 } : new[] { 3, 5 };
         internal int[] ConnectorPaint => OnePin ? ShoePaint : new[] { 5 };
         internal string Shoe => Style == SprocketStyle.American && _guides == GuideCount.Single ? "sherman_shoe_one" : Size.LinkModel;
+
+        // Where its track has guides, see TrackSize.GuideRows.
+        internal Vector2 GuideRows
+        {
+            get
+            {
+                TrackSize size = Size;
+                if (_guidesOf == size && _guidesOn == Shoe) return _rows;
+                _guidesOf = size;
+                _guidesOn = Shoe;
+                _rows = size.GuideRows(size.SizeLink(Assets.Model(Shoe).vertices));
+                if (_rows.y <= 0f) _rows = size.GuideRows(size.SizeLink(Assets.Model(Connector).vertices));
+                return _rows;
+            }
+        }
+
+        private TrackSize _guidesOf;
+        private string _guidesOn;
+        private Vector2 _rows;
 
         // Metres of track more than the tight track has.
         public float Slack => _slack * _scale;
@@ -401,14 +486,14 @@ namespace Tracks
         {
             base.OnGenericDesignerPropertyChanged(propertyName, value);
             if (propertyName == nameof(_slack)) RecalculateMass(true);
-            if (propertyName == nameof(_country) || propertyName == nameof(_american) || propertyName == nameof(_weight) || propertyName == nameof(_french) || propertyName == nameof(_russian) || propertyName == nameof(_british)) FitWidth();
+            if (propertyName == nameof(_country) || propertyName == nameof(_american) || propertyName == nameof(_weight) || propertyName == nameof(_french) || propertyName == nameof(_russian) || propertyName == nameof(_british) || propertyName == nameof(_japanese)) FitWidth();
             else if (propertyName == nameof(_guides))
             {
                 // Both have the same sizes.
                 RecalculateMass(true);
                 return;
             }
-            else if (propertyName != nameof(_ribbedGuides) && propertyName != nameof(_teeth) && propertyName != nameof(_standOff) && propertyName != nameof(SteelTeeth) && propertyName != nameof(Rollers) && propertyName != nameof(LongTeeth) && propertyName != nameof(_width) && propertyName != nameof(CzechoslovakWidth) && propertyName != nameof(HeavyWidth) && propertyName != nameof(FrenchWidth) && propertyName != nameof(RussianWidth) && propertyName != nameof(BritishWidth) && propertyName != nameof(InfantryWidth) && propertyName != nameof(WwiWidth) && propertyName != nameof(_scale)) return;
+            else if (propertyName != nameof(_ribbedGuides) && propertyName != nameof(_heavyGuides) && propertyName != nameof(_lightGuides) && propertyName != nameof(_notchedGuides) && propertyName != nameof(_waffleGuides) && propertyName != nameof(_teeth) && propertyName != nameof(_standOff) && propertyName != nameof(HeavyRailWidth) && propertyName != nameof(NotchedRailWidth) && propertyName != nameof(JapaneseWidth) && propertyName != nameof(SteelTeeth) && propertyName != nameof(Rollers) && propertyName != nameof(LongTeeth) && propertyName != nameof(_width) && propertyName != nameof(CzechoslovakWidth) && propertyName != nameof(HeavyWidth) && propertyName != nameof(FrenchWidth) && propertyName != nameof(RussianWidth) && propertyName != nameof(BritishWidth) && propertyName != nameof(InfantryWidth) && propertyName != nameof(WwiWidth) && propertyName != nameof(_scale)) return;
             if (propertyName == nameof(_scale)) _refreshReadings = true;
             if (propertyName == nameof(_scale) && _wheels.Count > 0) KeepLine(-Part.AttachPoints[SprocketPart.MountPoint].Position.x);
             else if (propertyName != nameof(_teeth) && propertyName != nameof(SteelTeeth) && propertyName != nameof(Rollers) && propertyName != nameof(LongTeeth)) _line = float.NaN;
@@ -445,7 +530,7 @@ namespace Tracks
         private bool _refreshPanel, _refreshReadings;
 
         // The settings whose readings change with the scale.
-        private static readonly string[] scaled = { nameof(_teeth), nameof(SteelTeeth), nameof(Rollers), nameof(LongTeeth), nameof(_width), nameof(CzechoslovakWidth), nameof(HeavyWidth), nameof(FrenchWidth), nameof(RussianWidth), nameof(BritishWidth), nameof(InfantryWidth), nameof(WwiWidth), nameof(_standOff), nameof(_slack) };
+        private static readonly string[] scaled = { nameof(_teeth), nameof(SteelTeeth), nameof(Rollers), nameof(LongTeeth), nameof(_width), nameof(CzechoslovakWidth), nameof(HeavyWidth), nameof(FrenchWidth), nameof(HeavyRailWidth), nameof(NotchedRailWidth), nameof(JapaneseWidth), nameof(RussianWidth), nameof(BritishWidth), nameof(InfantryWidth), nameof(WwiWidth), nameof(_standOff), nameof(_slack) };
 
         public override void OnGenericDesignerPropertiesUpdate(IGenericPartProperties genericPartProperties)
         {
@@ -465,19 +550,27 @@ namespace Tracks
                 case nameof(_weight): return () => _country == Country.German;
                 case nameof(_french): return () => _country == Country.French;
                 case nameof(_russian): return () => _country == Country.Russian;
+                case nameof(_japanese): return () => _country == Country.Japanese;
                 case nameof(_british): return () => _country == Country.British;
-                case nameof(_ribbedGuides): return () => _country == Country.British && _british == BritishTrack.Ribbed;
+                case nameof(_ribbedGuides): return () => _country == Country.British && _british != BritishTrack.Wwi || _country == Country.French && _french == FrenchTrack.Light;
+                case nameof(_heavyGuides): return () => _country == Country.French && _french == FrenchTrack.Heavy;
+                case nameof(_lightGuides): return () => _country == Country.Russian && _russian == RussianTrack.Light;
+                case nameof(_notchedGuides): return () => _country == Country.Russian && _russian == RussianTrack.Notched;
+                case nameof(_waffleGuides): return () => _country == Country.German && _weight == TrackWeight.Heavy || _country == Country.Japanese;
                 case nameof(_teeth): return () => TrackSize.FewestTeeth(Style) == TrackSize.MinTeeth;
                 case nameof(SteelTeeth): return () => TrackSize.FewestTeeth(Style) == MinSteelTeeth;
                 case nameof(Rollers): return () => TrackSize.FewestTeeth(Style) == TrackSize.FewestRollers;
                 case nameof(LongTeeth): return () => TrackSize.FewestTeeth(Style) == TrackSize.FewestLong;
                 case nameof(_width): return () => _country == Country.American || Style == SprocketStyle.GermanLight;
                 case nameof(CzechoslovakWidth): return () => Style == SprocketStyle.Czechoslovak || Style == SprocketStyle.RussianMedium;
-                case nameof(HeavyWidth): return () => Style == SprocketStyle.GermanHeavy || Style == SprocketStyle.RussianHeavy;
-                case nameof(FrenchWidth): return () => _country == Country.French || Style == SprocketStyle.RussianNotched;
-                case nameof(RussianWidth): return () => Style == SprocketStyle.RussianLight;
+                case nameof(HeavyWidth): return () => _country == Country.German && _weight == TrackWeight.Heavy || Style == SprocketStyle.RussianHeavy;
+                case nameof(FrenchWidth): return () => (_country == Country.French || _country == Country.Russian && _russian == RussianTrack.Notched) && Style != SprocketStyle.FrenchHeavyRail && Style != SprocketStyle.RussianNotchedRail;
+                case nameof(HeavyRailWidth): return () => Style == SprocketStyle.FrenchHeavyRail;
+                case nameof(NotchedRailWidth): return () => Style == SprocketStyle.RussianNotchedRail;
+                case nameof(JapaneseWidth): return () => _country == Country.Japanese;
+                case nameof(RussianWidth): return () => _country == Country.Russian && _russian == RussianTrack.Light;
                 case nameof(BritishWidth): return () => _country == Country.British && _british == BritishTrack.Ribbed;
-                case nameof(InfantryWidth): return () => Style == SprocketStyle.BritishInfantry;
+                case nameof(InfantryWidth): return () => _country == Country.British && _british == BritishTrack.Infantry;
                 case nameof(WwiWidth): return () => Style == SprocketStyle.BritishWwi;
                 default: return base.GetGenericDesignerPropertyVisibilityCallback(property);
             }
@@ -495,6 +588,9 @@ namespace Tracks
                 case nameof(CzechoslovakWidth):
                 case nameof(HeavyWidth):
                 case nameof(FrenchWidth):
+                case nameof(HeavyRailWidth):
+                case nameof(NotchedRailWidth):
+                case nameof(JapaneseWidth):
                 case nameof(RussianWidth):
                 case nameof(BritishWidth):
                 case nameof(InfantryWidth):

@@ -11,9 +11,11 @@ namespace Tracks
         // How much of the measured volume is steel, for links whose shapes reach into each other: buried parts would count twice, and faces left out inside count wrong.
         private static readonly Dictionary<string, float> Solid = new Dictionary<string, float>
         {
-            { "french_light", 0.9915f }, { "french_heavy", 0.8204f }, { "russian_light", 0.9220f }, { "russian_light_second", 0.9407f }, { "russian_light_teeth", 0.8727f },
-            { "russian_light_teeth_second", 0.9139f }, { "russian_medium", 0.9991f }, { "russian_medium_second", 0.9991f }, { "russian_heavy", 0.7396f },
-            { "british_ribbed", 0.9164f }, { "british_infantry", 0.9675f }, { "british_wwi", 1.0481f }, { "british_rail", 0.9167f }
+            { "french_light", 0.9915f }, { "french_heavy", 0.8204f }, { "russian_light", 0.9978f }, { "russian_light_teeth", 0.9976f },
+            { "russian_medium", 0.9991f }, { "russian_medium_second", 0.9991f }, { "russian_heavy", 0.7396f },
+            { "british_ribbed", 0.9164f }, { "british_infantry", 0.9675f }, { "british_wwi", 1.0481f }, { "british_rail", 0.9167f },
+            { "french_light_rail", 0.9840f }, { "french_heavy_rail", 0.7980f }, { "british_infantry_rail", 0.9937f }, { "russian_light_teeth_rail", 0.9832f }, { "german_heavy_rail", 0.9914f }, { "japanese_heavy_rail", 0.9910f },
+            { "russian_light_double", 0.9960f }, { "russian_light_teeth_double", 0.9958f }
         };
 
         // kg, and where the middle of that weight is, in the sprocket's own plane (x forward, y up). None without wheels to run round.

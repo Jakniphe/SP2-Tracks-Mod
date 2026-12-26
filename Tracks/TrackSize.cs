@@ -64,12 +64,12 @@ namespace Tracks
                 Width = 0.400f, Narrowest = 0.385f, Tooth = 0.132f, Grow = new[] { 0.01f, 0.031f, 1f, 0.0505f, 0.111f, 2f, 0.151f, 0.199f, 2f }, SprocketLine = 0.085f, Tip = 0.024f,
                 RingEdge = 0.149f, InnerEnd = 0.212f, HubFace = 0.097f, FewestTeeth = 12, Hang = 0.85f, Tread = new[] { 0.055f, 0.099f }
             },
-            // Each of the six blocks takes the same.
+            // Each of the seven blocks takes the same, and so do the waffles between them. The bills keep their size.
             [SprocketStyle.GermanHeavy] = new Shape
             {
-                Link = "german_heavy", Sprocket = "german_heavy_sprocket_", Shoe = 0.150f, Connector = 0.150f, OnePin = true, WheelSide = 0.026f, Thickness = 0.100f,
-                Width = 0.660f, Narrowest = 0.650f, Tooth = 0.161f, Grow = new[] { 0.011f, 0.073f, 1f, 0.0985f, 0.1125f, 1f, 0.181f, 0.262f, 1f }, SprocketLine = 0.065f, Tip = 0.036f,
-                RingEdge = 0.180f, InnerEnd = 0.342f, HubFace = 0.112f, FewestTeeth = 12, Hang = 0.7f, Guides = new[] { 0.1135f, 0.1335f }
+                Link = "german_heavy", Sprocket = "german_heavy_sprocket_", Shoe = 0.150f, Connector = 0.150f, OnePin = true, WheelSide = 0.026f, Thickness = 0.092f,
+                Width = 0.660f, Narrowest = 0.650f, Tooth = 0.185f, Grow = new[] { 0.002f, 0.024f, 1f, 0.047f, 0.089f, 2f, 0.136f, 0.154f, 2f, 0.215f, 0.231f, 2f }, SprocketLine = 0.065f, Tip = 0.036f,
+                RingEdge = 0.204f, InnerEnd = 0.342f, HubFace = 0.136f, FewestTeeth = 12, Hang = 0.7f, Guides = new[] { 0.1135f, 0.1335f }
             },
             // The bar's bends spread with the middle knuckle.
             [SprocketStyle.FrenchLight] = new Shape
@@ -90,16 +90,16 @@ namespace Tracks
                 Width = 0.400f, Narrowest = 0.350f, Tooth = 0.148f, Grow = new[] { 0.002f, 0.0945f, 0.6f, 0.1645f, 0.198f, 0.4f }, SprocketLine = 0.030f, Tip = 0.028f,
                 RingEdge = 0.1575f, InnerEnd = 0.212f, HubFace = 0.120f, FewestTeeth = 12, Hang = 0.7f, Guides = new[] { 0.096f, 0.114f }
             },
-            // The wheel has rollers, which push the guides. All knuckles grow alike.
+            // The wheel has rollers, which push the guides. All knuckles grow alike; the sloping sides and the pin's ends keep their size.
             [SprocketStyle.RussianLight] = new Shape
             {
-                Link = "russian_light", Second = "russian_light_second", Sprocket = "russian_light_sprocket_", Shoe = 0.255f, Connector = 0.255f, OnePin = true, WheelSide = 0.0145f, Thickness = 0.029f,
-                Width = 0.260f, Narrowest = 0.240f, Tooth = 0.07f, Grow = new[] { 0.0105f, 0.13f, 1f }, SprocketLine = 0.004f, Tip = -0.0165f,
+                Link = "russian_light", Sprocket = "russian_light_sprocket_", Shoe = 0.255f, Connector = 0.255f, OnePin = true, WheelSide = 0.0145f, Thickness = 0.029f,
+                Width = 0.260f, Narrowest = 0.240f, Tooth = 0.052f, Grow = new[] { 0.0105f, 0.0145f, 1f, 0.0165f, 0.0455f, 2f, 0.0475f, 0.073f, 1.8f, 0.075f, 0.097f, 1.5f }, SprocketLine = 0.004f, Tip = -0.0165f,
                 RingEdge = 0.084f, InnerEnd = 0.142f, HubFace = 0.018f, FewestTeeth = FewestRollers, Hang = 1.4f, Tread = new[] { 0.050f, 0.095f }
             },
             [SprocketStyle.RussianNotched] = new Shape
             {
-                Link = "russian_light_teeth", Second = "russian_light_teeth_second", Sprocket = "russian_light_teeth_sprocket_", Shoe = 0.172f, Connector = 0.172f, OnePin = true, WheelSide = 0.014f, Thickness = 0.028f,
+                Link = "russian_light_teeth", Sprocket = "russian_light_teeth_sprocket_", Shoe = 0.172f, Connector = 0.172f, OnePin = true, WheelSide = 0.014f, Thickness = 0.028f,
                 Width = 0.372f, Narrowest = 0.350f, Usual = 0.370f, Tooth = 0.16f, Grow = new[] { 0.0105f, 0.0245f, 1f, 0.0305f, 0.121f, 4f, 0.1296f, 0.1299f, 2f }, SprocketLine = 0.040f, Tip = 0.021f,
                 RingEdge = 0.171f, InnerEnd = 0.198f, HubFace = 0.100f, FewestTeeth = MinTeeth, Hang = 2f, Tread = new[] { 0.075f, 0.127f }
             },
@@ -143,6 +143,83 @@ namespace Tracks
                 Link = "british_rail", Sprocket = "british_rail_sprocket_", Shoe = 0.122f, Connector = 0.122f, OnePin = true, WheelSide = 0.029f, Thickness = 0.1095f,
                 Width = 0.440f, Narrowest = 0.420f, Tooth = 0.114f, Grow = new[] { 0.0379f, 0.0381f, 0.5f, 0.0984f, 0.0986f, 0.5f }, SprocketLine = 0.055f, Tip = 0.0625f,
                 RingEdge = 0.1265f, InnerEnd = 0.232f, HubFace = 0.066f, FewestTeeth = MinTeeth, Hang = 2.5f, Rails = true, Tread = new[] { 0.058f, 0.088f }
+            },
+            // The light and heavy French links' ground sides without knuckles, hung below rails as on the British one. The rails keep their size.
+            [SprocketStyle.FrenchLightRail] = new Shape
+            {
+                Link = "french_light_rail", Sprocket = "french_light_rail_sprocket_", Shoe = 0.105f, Connector = 0.105f, OnePin = true, WheelSide = 0.029f, Thickness = 0.0975f,
+                Width = 0.36f, Narrowest = 0.35f, Tooth = 0.108f, Grow = new[] { 0.01f, 0.036f, 0.55f, 0.122f, 0.167f, 0.45f }, SprocketLine = 0.06f, Tip = 0.0495f,
+                RingEdge = 0.116f, InnerEnd = 0.192f, HubFace = 0.085f, FewestTeeth = 12, Hang = 2.2f, Rails = true, Tread = new[] { 0.058f, 0.088f }
+            },
+            // The hump widens between the rails and between the tooth holes and its sloping ends.
+            [SprocketStyle.FrenchHeavyRail] = new Shape
+            {
+                Link = "french_heavy_rail", Sprocket = "french_heavy_rail_sprocket_", Shoe = 0.15f, Connector = 0.15f, OnePin = true, WheelSide = 0.029f, Thickness = 0.116f,
+                Width = 0.41f, Narrowest = 0.395f, Tooth = 0.122f, Grow = new[] { 0.002f, 0.056f, 0.6f, 0.1412f, 0.1435f, 0.4f }, SprocketLine = 0.03f, Tip = 0.0565f,
+                RingEdge = 0.133f, InnerEnd = 0.212f, HubFace = 0.096f, FewestTeeth = 12, Hang = 2f, Rails = true, Tread = new[] { 0.058f, 0.088f }
+            },
+            // The Infantry link's shoe on rails. The wings keep their size.
+            [SprocketStyle.BritishInfantryRail] = new Shape
+            {
+                Link = "british_infantry_rail", Sprocket = "british_infantry_rail_sprocket_", Shoe = 0.211f, Connector = 0.211f, OnePin = true, WheelSide = 0.029f, Thickness = 0.134f,
+                Width = 0.56f, Narrowest = 0.54f, Tooth = 0.132f, Grow = new[] { 0.004f, 0.056f, 5f, 0.1585f, 0.182f, 2.4f }, SprocketLine = 0.07f, Tip = 0.07f,
+                RingEdge = 0.1445f, InnerEnd = 0.292f, HubFace = 0.08f, FewestTeeth = FewestLong, Hang = 0.8f, Rails = true, Tread = new[] { 0.058f, 0.088f }
+            },
+            // A flat plate with the notched link's sides, on rails.
+            [SprocketStyle.RussianNotchedRail] = new Shape
+            {
+                Link = "russian_light_teeth_rail", Sprocket = "russian_light_teeth_rail_sprocket_", Shoe = 0.172f, Connector = 0.172f, OnePin = true, WheelSide = 0.029f, Thickness = 0.0705f,
+                Width = 0.372f, Narrowest = 0.36f, Usual = 0.37f, Tooth = 0.16f, Grow = new[] { 0.004f, 0.056f, 5f, 0.1296f, 0.1299f, 2f }, SprocketLine = 0.04f, Tip = 0.055f,
+                RingEdge = 0.171f, InnerEnd = 0.198f, HubFace = 0.1f, FewestTeeth = MinTeeth, Hang = 1.5f, Rails = true, Tread = new[] { 0.058f, 0.088f }
+            },
+            // The light Russian links with a row of guides on each side of the wheels. The roller wheel is wider, so that its rollers reach both rows; its rims run outside them.
+            [SprocketStyle.RussianLightDouble] = new Shape
+            {
+                Link = "russian_light_double", Sprocket = "russian_light_double_sprocket_", Shoe = 0.255f, Connector = 0.255f, OnePin = true, WheelSide = 0.0145f, Thickness = 0.029f,
+                Width = 0.26f, Narrowest = 0.24f, Tooth = 0.11f, Grow = new[] { 0.0105f, 0.0145f, 1f, 0.0165f, 0.0455f, 2f, 0.0475f, 0.073f, 1.8f, 0.075f, 0.0772f, 1.5f }, SprocketLine = 0.004f, Tip = -0.0165f,
+                RingEdge = 0.121f, InnerEnd = 0.142f, HubFace = 0.066f, FewestTeeth = FewestRollers, Hang = 1.4f, Guides = new[] { 0.078f, 0.098f }
+            },
+            // The guides stand between the outer knuckles' openings and the notches.
+            [SprocketStyle.RussianNotchedDouble] = new Shape
+            {
+                Link = "russian_light_teeth_double", Sprocket = "russian_light_teeth_sprocket_", Shoe = 0.172f, Connector = 0.172f, OnePin = true, WheelSide = 0.014f, Thickness = 0.028f,
+                Width = 0.372f, Narrowest = 0.35f, Usual = 0.37f, Tooth = 0.16f, Grow = new[] { 0.0105f, 0.0245f, 1f, 0.0305f, 0.104f, 4f, 0.1296f, 0.1299f, 2f }, SprocketLine = 0.04f, Tip = 0.021f,
+                RingEdge = 0.171f, InnerEnd = 0.198f, HubFace = 0.1f, FewestTeeth = MinTeeth, Hang = 2f, Guides = new[] { 0.105f, 0.125f }
+            },
+            // The heavy German link with one guide, which keeps its size.
+            [SprocketStyle.GermanHeavySingle] = new Shape
+            {
+                Link = "german_heavy_single", Sprocket = "german_heavy_sprocket_", Shoe = 0.15f, Connector = 0.15f, OnePin = true, WheelSide = 0.026f, Thickness = 0.092f,
+                Width = 0.66f, Narrowest = 0.65f, Tooth = 0.185f, Grow = new[] { 0.012f, 0.024f, 1f, 0.047f, 0.089f, 2f, 0.136f, 0.154f, 2f, 0.215f, 0.231f, 2f }, SprocketLine = 0.065f, Tip = 0.036f,
+                RingEdge = 0.204f, InnerEnd = 0.342f, HubFace = 0.136f, FewestTeeth = 12, Hang = 0.7f, Tread = new[] { 0.05f, 0.15f }
+            },
+            // The heavy German link's plate and ridge on rails.
+            [SprocketStyle.GermanHeavyRail] = new Shape
+            {
+                Link = "german_heavy_rail", Sprocket = "german_heavy_rail_sprocket_", Shoe = 0.15f, Connector = 0.15f, OnePin = true, WheelSide = 0.029f, Thickness = 0.121f,
+                Width = 0.66f, Narrowest = 0.65f, Tooth = 0.185f, Grow = new[] { 0.002f, 0.024f, 1f, 0.0455f, 0.0565f, 2f, 0.136f, 0.154f, 2f, 0.215f, 0.231f, 2f }, SprocketLine = 0.065f, Tip = 0.062f,
+                RingEdge = 0.204f, InnerEnd = 0.342f, HubFace = 0.136f, FewestTeeth = 12, Hang = 1.5f, Rails = true, Tread = new[] { 0.058f, 0.088f }
+            },
+            // The heavy German link without its bills.
+            [SprocketStyle.JapaneseHeavy] = new Shape
+            {
+                Link = "japanese_heavy", Sprocket = "japanese_heavy_sprocket_", Shoe = 0.15f, Connector = 0.15f, OnePin = true, WheelSide = 0.026f, Thickness = 0.092f,
+                Width = 0.532f, Narrowest = 0.51f, Usual = 0.53f, Tooth = 0.185f, Grow = new[] { 0.002f, 0.024f, 1f, 0.047f, 0.089f, 2f, 0.136f, 0.154f, 2f, 0.215f, 0.231f, 2f }, SprocketLine = 0.065f, Tip = 0.036f,
+                RingEdge = 0.204f, InnerEnd = 0.278f, HubFace = 0.136f, FewestTeeth = 12, Hang = 0.7f, Guides = new[] { 0.1135f, 0.1335f }
+            },
+            // The same with one guide.
+            [SprocketStyle.JapaneseHeavySingle] = new Shape
+            {
+                Link = "japanese_heavy_single", Sprocket = "japanese_heavy_sprocket_", Shoe = 0.15f, Connector = 0.15f, OnePin = true, WheelSide = 0.026f, Thickness = 0.092f,
+                Width = 0.532f, Narrowest = 0.51f, Usual = 0.53f, Tooth = 0.185f, Grow = new[] { 0.012f, 0.024f, 1f, 0.047f, 0.089f, 2f, 0.136f, 0.154f, 2f, 0.215f, 0.231f, 2f }, SprocketLine = 0.065f, Tip = 0.036f,
+                RingEdge = 0.204f, InnerEnd = 0.278f, HubFace = 0.136f, FewestTeeth = 12, Hang = 0.7f, Tread = new[] { 0.05f, 0.15f }
+            },
+            // Its plate and ridge on rails.
+            [SprocketStyle.JapaneseHeavyRail] = new Shape
+            {
+                Link = "japanese_heavy_rail", Sprocket = "japanese_heavy_rail_sprocket_", Shoe = 0.15f, Connector = 0.15f, OnePin = true, WheelSide = 0.029f, Thickness = 0.121f,
+                Width = 0.532f, Narrowest = 0.51f, Usual = 0.53f, Tooth = 0.185f, Grow = new[] { 0.002f, 0.024f, 1f, 0.0455f, 0.0565f, 2f, 0.136f, 0.154f, 2f, 0.215f, 0.231f, 2f }, SprocketLine = 0.065f, Tip = 0.062f,
+                RingEdge = 0.204f, InnerEnd = 0.278f, HubFace = 0.136f, FewestTeeth = 12, Hang = 1.5f, Rails = true, Tread = new[] { 0.058f, 0.088f }
             }
         };
 
@@ -213,7 +290,10 @@ namespace Tracks
             TipRadius = ((shape.OnePin ? Mathf.Sqrt(pins * pins - shape.Shoe * shape.Shoe / 4f) : pins) + shape.Tip) * scale;
             RingHalfWidth = (shape.RingEdge + rings) * scale;
             // The same room as on the bogies, so that both line up with the same settings.
-            reach = Mathf.Max(0f, HalfWidth + BogieShape.MountRoom + standOff - (shape.InnerEnd + side) * scale);
+            float room = HalfWidth + BogieShape.MountRoom;
+            // On a narrow track with rails, the room that flanged wheels on them need.
+            if (HasRails) room = Mathf.Max(room, BogieData.HullFrom(shape.Tread[1] + Grown(shape.Tread[1])) * scale);
+            reach = Mathf.Max(0f, room + standOff - (shape.InnerEnd + side) * scale);
             MountX = -(shape.InnerEnd + side) * scale - reach;
             EngineX = (shape.HubFace + rings) * scale;
             (RailIn, RailOut) = Treads(-MountX / scale);
@@ -234,9 +314,14 @@ namespace Tracks
                 to = Mathf.Max(nearest + slimmest, Mathf.Min(to, BogieData.Farthest(hull)));
                 return (Mathf.Max(nearest, Mathf.Min(from, to - broad)), to);
             }
-            // Between the two rows of guides, or outside them where that is too narrow.
+            // Between the two rows of guides, or outside them where that is too narrow. Where the track ends too soon for that, only a smaller bogie fits between them.
             float inner = shape.Guides[0] + Grown(shape.Guides[0]) - BogieData.FlangeOut - clear, outer = shape.Guides[1] + Grown(shape.Guides[1]) + clear;
-            if (inner >= nearest + slimmest) return (Mathf.Max(nearest, inner - broad), inner);
+            if (inner >= nearest + slimmest)
+            {
+                inner = Mathf.Max(nearest + slimmest, Mathf.Min(inner, BogieData.Farthest(hull)));
+                return (Mathf.Max(nearest, inner - broad), inner);
+            }
+            if (outer + slimmest + BogieData.FlangeOut > Width / 2f) return (inner - slimmest, inner);
             return (outer, Mathf.Clamp(BogieData.Farthest(hull), outer + slimmest, outer + broad));
         }
 
@@ -275,6 +360,33 @@ namespace Tracks
             }
             return sized;
         }
+
+        // The rows of guides on a sized link, from its middle: one row reaches from -y to y, two rows are x to y on both sides. None: y is 0.
+        internal Vector2 GuideRows(Vector3[] link)
+        {
+            float from = float.PositiveInfinity, to = 0f;
+            foreach (Vector3 point in link)
+            {
+                if (point.y < WheelSide + 0.015f * Scale) continue;
+                from = Mathf.Min(from, Mathf.Abs(point.x));
+                to = Mathf.Max(to, Mathf.Abs(point.x));
+            }
+            return to <= 0f ? Vector2.zero : new Vector2(from < 0.02f * Scale ? 0f : from, to);
+        }
+
+        // Whether a wheel this far from the middle runs into a row of guides. Two tyres side by side have a groove between them that takes one.
+        internal static bool OnGuides(Vector2 rows, float at, float width, bool duals)
+        {
+            if (rows.y <= 0f) return false;
+            bool Meets(float a, float b)
+            {
+                if (duals && Mathf.Abs((a + b) / 2f - at) < Groove) return false;
+                return Mathf.Min(b, at + width / 2f) - Mathf.Max(a, at - width / 2f) > 0.003f;
+            }
+            return rows.x <= 0f ? Meets(-rows.y, rows.y) : Meets(rows.x, rows.y) || Meets(-rows.y, -rows.x);
+        }
+
+        private const float Groove = 0.015f;        // m, how far off its middle a guide may run
 
         public Vector3[] SizeLink(Vector3[] points)
         {

@@ -38,6 +38,10 @@ namespace Tracks
         internal static void Take(XElement part, XElement shown)
         {
             TakeScale(part, shown);
+            // An offset that is typed there counts, whatever place the wheel had.
+            XElement bogie = part.Element(Bogie), before = shown?.Element(Bogie);
+            if (bogie != null && before != null && (string)bogie.Attribute("offset") != (string)before.Attribute("offset") && (string)bogie.Attribute("wheelPosition") == (string)before.Attribute("wheelPosition"))
+                bogie.SetAttributeValue("wheelPosition", WheelPlace.Free);
             if (part.Element(Sprocket) != null) SprocketData.KeepLine(shown?.Element(Sprocket), part.Element(Sprocket));
         }
 

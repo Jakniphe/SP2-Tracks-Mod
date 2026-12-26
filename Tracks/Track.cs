@@ -938,8 +938,53 @@ namespace Tracks
                 }
                 moved[pins] = moved[0];
                 lifts[pins] = lifts[0];
+                LogCrumpled(start, low, step);
             }
             used = Mathf.Lerp(longer, used, Mathf.Exp(-Time.deltaTime / SlackUsed));
+        }
+
+        private float crumpledAt = float.NegativeInfinity;
+        private int crumpledLogged;
+
+        private const float Folds = 7f;             // degrees from one link to the next, the wrong way
+
+        // For the log: links under the wheels that fold in towards them, with what the path, the ground and the springs have to do with it.
+        private void LogCrumpled(int start, int low, int step)
+        {
+            if (crumpledLogged >= 30 || Time.time < crumpledAt + 2f) return;
+            int pins = repeats * 2, worst = -1;
+            float most = Folds;
+            for (int n = 2; n < low - 2; n++)
+            {
+                float fold = Fold(n, true);
+                if (fold <= most) continue;
+                most = fold;
+                worst = n;
+            }
+            if (worst < 0) return;
+            crumpledAt = Time.time;
+            crumpledLogged++;
+            string near = "", under = "";
+            for (int n = Mathf.Max(0, worst - 4); n <= Mathf.Min(low - 1, worst + 4); n++)
+            {
+                TrackBend.Place place = bends[n / step];
+                Vector2 pin = path.Pins[(start + n) % pins], lift = lifts[(start + n) % pins];
+                near += " [" + (pin.x * 100f).ToString("0") + " " + (pin.y * 100f).ToString("0.0") + " up " + ((lift.x + lift.y) * 50f).ToString("0.0") + " ground " + (place.Middle * 100f).ToString("0.0") + "/" + (place.Peak < -1f ? "-" : (place.Peak * 100f).ToString("0.0")) + (place.Held ? " wheel" : "") + "]";
+            }
+            foreach (Runner runner in runners)
+            {
+                if (runner.Circle < 0 || runner.Circle >= drawn.Count) continue;
+                TrackPath.Wheel circle = drawn[runner.Circle];
+                under += " #" + runner.Wheel.PartScript.Part.Id + " " + (circle.Centre.x * 100f).ToString("0") + " " + ((circle.Centre.y - circle.Radius) * 100f).ToString("0.0") + (path.HasLetGo(runner.Circle) ? " let go" : path.Carries(runner.Circle) ? "" : " not on it");
+            }
+            TracksPlugin.Log.LogInfo("CRUMPLED track of sprocket #" + sprocket.PartScript.Part.Id + ": folds " + most.ToString("0") + " degrees, " + Fold(worst, false).ToString("0") + " of them by its path; pins, cm:" + near + "; wheels' lower sides, cm:" + under + "; " + Springs());
+
+            float Fold(int n, bool lifted)
+            {
+                Vector2 a = At(n - 1, lifted), at = At(n, lifted), c = At(n + 1, lifted), inside = Inside((start + n) % pins);
+                return Vector2.Dot((a + c) / 2f - at, inside) < 0f ? Vector2.Angle(at - a, c - at) : 0f;
+            }
+            Vector2 At(int n, bool lifted) { int pin = (start + n) % pins; return lifted && moved[pin].HasValue ? moved[pin].Value : path.Pins[pin]; }
         }
 
         // Of small links every second pin feels the ground, and always the same ones as the track moves: a tooth further on, a pin's number changes by two.

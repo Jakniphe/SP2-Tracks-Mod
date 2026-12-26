@@ -120,12 +120,12 @@ namespace Tracks
         }
 
         // The Churchill bogie shows its wheel, so it stands for it here.
-        private static bool Wears(PartScript part) { return part.GetModifier<BogieScript>()?.Data.Shape.Single == true; }
+        private static bool Wears(PartScript part) { return part.GetModifier<BogieScript>()?.Data.Shape.Flanged == true; }
 
         private static PartScript Seen(Marker marker)
         {
             BogieData bogie = BogieData.Under(marker.Wheel.PartScript.Part);
-            return bogie != null && bogie.Shape.Single ? bogie.Script.PartScript : marker.Wheel.PartScript;
+            return bogie != null && bogie.Shape.Flanged ? bogie.Script.PartScript : marker.Wheel.PartScript;
         }
 
         private static bool Is(Marker marker, PartScript part) { return marker.Wheel != null && (marker.Wheel.PartScript == part || Seen(marker) == part); }
@@ -211,18 +211,42 @@ namespace Tracks
             return null;
         }
 
+        // Of the wheel under the mouse: how far its middle is from the track's, out from the hull above 0.
+        private string Place()
+        {
+            if (pointedMarker?.Wheel == null) return "";
+            JWheelScript wheel = pointedMarker.Wheel;
+            float at = sprocket.transform.InverseTransformPoint(Track.Hub(wheel)).x;
+            float width = wheel.Wheel.TotalWidth * FlangedWheel.Scale(wheel.PartScript.Part).x;
+            BogieData bogie = BogieData.Under(wheel.PartScript.Part);
+            string said = Described(at);
+            if (!(bogie != null && bogie.Shape.Flanged) && TrackSize.OnGuides(sprocket.Data.GuideRows, at, width, wheel.Wheel.Duals)) said += ", runs into the guides";
+            if (Mathf.Abs(at) + width / 2f > sprocket.Data.Size.HalfWidth + 0.003f) said += ", over the edge of the track";
+            if (bogie != null && bogie.Short > 0f) said += "; Inside needs " + Mathf.CeilToInt(bogie.Short * 100f) + " cm more Stand-off on the sprocket";
+            else if (bogie != null && bogie.Cramped) said += "; the arm is in the way, more Stand-off on the sprocket makes room";
+            return said;
+        }
+
+        internal static string Described(float at)
+        {
+            return Mathf.Abs(at) < 0.0025f ? "in the middle" : Mathf.Abs(at * 100f).ToString("0.#") + (at < 0f ? " cm inside the middle" : " cm outside the middle");
+        }
+
+        private string place = "";
+
         private void ShowCount()
         {
+            place = Place();
             int count = markers.Count(m => m.Wheel != null && WheelPick.Find(sprocket.Data.Wheels, m.Wheel.PartScript.Part.Id, SameAxle) >= 0);
             problem = Problem();
-            Designer.DesignerScript.DesignerUI.SetEditPanelPart(sprocket.PartScript.Part, count + (count == 1 ? " wheel" : " wheels") + (problem != null ? ": " + problem : ""));
+            Designer.DesignerScript.DesignerUI.SetEditPanelPart(sprocket.PartScript.Part, count + (count == 1 ? " wheel" : " wheels") + (problem != null ? ": " + problem : "") + (place != "" ? "; this one " + place : ""));
         }
 
         public override void Update()
         {
             base.Update();
             if (sprocket == null) { Close(); return; }   // the craft was reloaded, by Undo for one
-            if (Problem() != problem) ShowCount();
+            if (Problem() != problem || Place() != place) ShowCount();
             Transform frame = sprocket.transform;
             foreach (Marker marker in markers)
             {

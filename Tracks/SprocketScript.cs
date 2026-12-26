@@ -383,7 +383,14 @@ namespace Tracks
             return _track != null && _track.Lowest(floor, out height);
         }
 
-        private void LeadBogies() { foreach (BogieData bogie in Flanged()) bogie.Script.Lead(this); }
+        private void LeadBogies()
+        {
+            foreach (TrackWheel wheel in Data.Wheels)
+            {
+                BogieData bogie = BogieData.Under(PartScript.Aircraft.Aircraft.Assembly.GetPartById(wheel.Id));
+                if (bogie != null && (bogie.Shape.Flanged || bogie.Shape.Torsion) && bogie.Script != null) bogie.Script.Lead(this);
+            }
+        }
 
         private void ShapeBogies() { foreach (BogieData bogie in Flanged()) if (bogie.TakeRails(Data.Size)) BogieModel.Reshape(bogie.Script.PartScript, bogie); }
 
@@ -393,7 +400,7 @@ namespace Tracks
             foreach (TrackWheel wheel in Data.Wheels)
             {
                 BogieData bogie = BogieData.Under(PartScript.Aircraft.Aircraft.Assembly.GetPartById(wheel.Id));
-                if (bogie != null && bogie.Shape.Single && bogie.Script != null) yield return bogie;
+                if (bogie != null && bogie.Shape.Flanged && bogie.Script != null) yield return bogie;
             }
         }
 

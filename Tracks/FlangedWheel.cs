@@ -72,8 +72,9 @@ namespace Tracks
             BogieData bogie = __instance is JWheelScript ? BogieData.Under(__instance.PartScript.Part) : null;
             if (bogie == null || __instance.WheelCollider == null || __instance.WheelCollider.SpringMaxLength <= 0f) return;
             __instance.WheelCollider.SpringMaxForce *= TankWeight.Correct(__instance);
+            bogie.Part.PartScript.GetModifier<BogieScript>()?.Fitted(__instance);
             float weight = TankWeight.AtRest(__instance);
-            if (bogie.Shape.Single) __instance.WheelCollider.MaxLoad = 2f * weight;
+            if (bogie.Shape.Flanged) __instance.WheelCollider.MaxLoad = 2f * weight;
             __instance.WheelCollider.DamperBumpRate = __instance.WheelCollider.DamperReboundRate = bogie.Damper * BogieMotion.DamperRate(weight, __instance.WheelCollider.SpringMaxForce, __instance.WheelCollider.SpringMaxLength);
         }
     }

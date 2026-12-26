@@ -7,7 +7,7 @@ namespace Tracks
     [BepInPlugin("com.jakniphe.tracks", "Tracks", Version)]
     public class TracksPlugin : BaseUnityPlugin
     {
-        public const string Version = "0.32.3";
+        public const string Version = "0.37.2";
 
         internal static ManualLogSource Log;
 

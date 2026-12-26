@@ -44,7 +44,7 @@ namespace Tracks
                 Description = shape.Description,
                 Mass = shape.Mass + shape.RollerMass,
                 StudioScale = 1f,
-                AssemblyElement = shape.Single ? WithWheel(shape) : new XElement("Assembly", new XElement("Parts", Bogie(shape))),
+                AssemblyElement = shape.Flanged ? WithWheel(shape) : new XElement("Assembly", new XElement("Parts", Bogie(shape))),
             };
         }
 

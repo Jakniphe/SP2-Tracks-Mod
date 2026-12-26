@@ -101,7 +101,8 @@ namespace Tracks
             Transform model = root.Find(RootName);
             BogieShape shape = data.Shape;
             if (shape.Leaf) PoseLeaf(model, data, front, rear);
-            else if (shape.Single) PoseChurchill(model, shape, front);
+            else if (shape.Torsion) Set(model, "Arm", Vector3.zero, -front);       // modelled level, pointing back
+            else if (shape.Flanged) PoseChurchill(model, shape, front);
             else if (shape.Style == BogieStyle.Hvss) PoseHvss(model, front, rear);
             else PoseVvss(model, front, rear);
         }
@@ -197,15 +198,16 @@ namespace Tracks
         internal static Vector3[] Stretch(string source, BogieData data)
         {
             if (data.Shape.Leaf) return StretchLeaf(source, data);
+            if (data.Shape.Torsion) return StretchTorsion(source, data);
             Vector3[] points = Assets.Model(source).vertices;
             BogieShape shape = data.Shape;
             bool arm = source.StartsWith("vvss_arm"), bracket = source.EndsWith("_bracket");
             for (int i = 0; i < points.Length; i++)
             {
-                if (shape.Single && !bracket) { }
+                if (shape.Flanged && !bracket) { }
                 else if (bracket && points[i].x < -shape.MountFrom) points[i].x -= data.Mount - shape.Mount;
                 else if (shape.Adjustable && Mathf.Abs(points[i].x) > Fixed) points[i].x += Mathf.Sign(points[i].x) * data.Widened;
-                if (shape.Single) points[i] = Churchill(source, points[i], data);
+                if (shape.Flanged) points[i] = Churchill(source, points[i], data);
                 if (arm && Mathf.Abs(points[i].z) > ArmFrom) points[i].z += Mathf.Sign(points[i].z) * data.Lengthened;
             }
             return points;
@@ -238,6 +240,22 @@ namespace Tracks
             float round = new Vector2(point.y, point.z).magnitude;
             float grown = 1f + (data.WheelRadius - data.Shape.TreadRadius) * Mathf.Clamp01((round - HubTo) / (RimFrom - HubTo)) / Mathf.Max(round, 1e-4f);
             return new Vector3(point.x + Mathf.Sign(point.x) * (Mathf.Abs(point.x) > WheelMiddle ? data.RailOut - BogieData.ModelRailOut : data.RailIn - BogieData.ModelRailIn), point.y * grown, point.z * grown);
+        }
+
+        private const float EyeFrom = -0.2f, ShortestAxle = -0.095f;
+
+        // The arm stays beside the plate on the hull, and its axle reaches out to the wheel. The axle's eye moves for a longer arm.
+        private static Vector3[] StretchTorsion(string source, BogieData data)
+        {
+            Vector3[] points = Assets.Model(source).vertices;
+            bool arm = source == "torsion_arm";
+            for (int i = 0; i < points.Length; i++)
+            {
+                if (points[i].x < -data.Shape.MountFrom) points[i].x -= data.Mount - data.Shape.Mount;
+                else points[i].x = Mathf.Max(points[i].x + data.Offset / data.Size, ShortestAxle - data.Mount + data.Shape.Mount);
+                if (arm && points[i].z < EyeFrom) points[i].z -= data.Lengthened;
+            }
+            return points;
         }
 
         private const float AxleFrom = -0.0675f, HalfFrom = 0.030f, BoltsAbove = 0.14f, BoltsWithin = -0.14f, ClampTop = 0.07f;
@@ -275,7 +293,7 @@ namespace Tracks
         // Kept per size, for parts being loaded; the game gives each part its own copy.
         private static Mesh Model(string source, BogieData data)
         {
-            var key = (data.Shape.Single ? source + data.WheelRadius + "/" + data.RailIn + "/" + data.RailOut : source, data.Widened, data.Lengthened, source.EndsWith("_bracket") ? data.Mount : 0f, data.Load, data.Spread, data.Leaves);
+            var key = (data.Shape.Flanged ? source + data.WheelRadius + "/" + data.RailIn + "/" + data.RailOut : source, data.Widened, data.Lengthened, source.EndsWith("_bracket") || data.Shape.Torsion ? data.Mount + 100f * data.Offset / data.Size : 0f, data.Load, data.Spread, data.Leaves);
             if (models.TryGetValue(key, out Mesh mesh) && mesh != null) return mesh;
             mesh = Object.Instantiate(Assets.Model(source));
             mesh.name = source;
@@ -303,7 +321,7 @@ namespace Tracks
             for (int i = 0; i < n; i++)
             {
                 points[i] = new Vector3(-data.Mount, inner[i].y, (inner[i].x + Mathf.Sign(inner[i].x) * data.Spread) * data.Facing);
-                points[i + n] = new Vector3(data.Shape.OuterFace + (data.Shape.Leaf ? -data.Widened : data.Widened) + data.CheekShift, outer[i].y, (outer[i].x + Mathf.Sign(outer[i].x) * data.Spread) * data.Facing);
+                points[i + n] = new Vector3(data.Shape.OuterFace + (data.Shape.Torsion ? data.Shape.Mount - data.Mount : data.Shape.Leaf ? -data.Widened : data.Widened) + data.CheekShift, outer[i].y, (outer[i].x + Mathf.Sign(outer[i].x) * data.Spread) * data.Facing);
                 int next = (i + 1) % n;
                 triangles.AddRange(new[] { i, i + n, next, next, i + n, next + n });
                 if (i > 0 && i < n - 1) triangles.AddRange(new[] { 0, i, i + 1, n, n + i + 1, n + i });

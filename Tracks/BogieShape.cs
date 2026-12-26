@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Tracks
 {
-    public enum BogieStyle { Vvss, Hvss, Leaf, Churchill }
+    public enum BogieStyle { Vvss, Hvss, Leaf, Churchill, Torsion }
 
     // The measures of each kind of bogie, in metres at 100% size and degrees below level. Same as in tools/scripts/vvss.py, hvss.py, leaf.py and churchill.py.
     internal sealed class BogieShape
@@ -32,7 +32,9 @@ namespace Tracks
         public float TreadRadius, WheelMass;            // of the wheels it comes with; kg for the pair at that size
 
         public bool Leaf => Style == BogieStyle.Leaf;   // one spring for both wheels
-        public bool Single => Style == BogieStyle.Churchill;    // one axle, with its own pair of flanged wheels
+        public bool Flanged => Style == BogieStyle.Churchill;   // comes with its own pair of flanged wheels
+        public bool Torsion => Style == BogieStyle.Torsion;     // an arm on a bar through the hull
+        public bool Single => Flanged || Torsion;       // one axle
         public int FirstWheel => TopPoint ? 2 : 1;
         public int Wheels => Single ? 1 : Pairs ? 4 : 2;
         public float Mount => TrackWidth / 2f + MountRoom;
@@ -135,6 +137,24 @@ namespace Tracks
             OuterFace = 0.106f
         };
 
-        public static readonly BogieShape[] All = { Vvss, Hvss, LeafSpring, Churchill };
+        // The bar runs on into the hull, where it can't be seen; its weight counts.
+        public static readonly BogieShape TorsionBar = new BogieShape
+        {
+            Style = BogieStyle.Torsion, PartTypeId = "Tracks-Bogie-5", Name = "Torsion Bar", Icon = "TorsionBar", Slots = 4, Paint = "6,6,4,4",
+            Description = "A tank suspension for one wheel, as on most tanks since the Second World War: a swinging arm on a bar that twists inside the hull. Bolt its plate to the hull and put a wheel on the axle. (Tracks mod: a craft with this part needs the mod to open.)",
+            Pieces = new[] { ("Bracket", "torsion_bracket"), ("Arm", "torsion_arm") },
+            Gudgeon = 0f, Arm = 0.36f, Droop = 42f, Up = -10f, TrackWidth = 0.405f, NearestMount = 0.160f, MountFrom = 0.10f, MountHeight = 0f,
+            Mass = 57.8f, ArmMass = 16f, MountMass = 35.6f, WeightHeight = 0f,
+            Side = Octagon(0.105f), Outer = Octagon(0.062f), OuterFace = -0.1225f
+        };
+
+        private static Vector2[] Octagon(float radius)
+        {
+            Vector2[] corners = new Vector2[8];
+            for (int i = 0; i < corners.Length; i++) corners[i] = new Vector2(-Mathf.Cos((i + 0.5f) * Mathf.PI / 4f), Mathf.Sin((i + 0.5f) * Mathf.PI / 4f)) * radius;
+            return corners;
+        }
+
+        public static readonly BogieShape[] All = { Vvss, Hvss, LeafSpring, Churchill, TorsionBar };
     }
 }

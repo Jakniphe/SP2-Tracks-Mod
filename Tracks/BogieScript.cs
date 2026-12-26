@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Reflection;
 using Assets.Scripts.Craft;
 using Assets.Scripts.Craft.Parts;
 using Assets.Scripts.Craft.Parts.Modifiers;
@@ -51,8 +53,8 @@ namespace Tracks
             WheelController controller = wheel != null ? wheel.WheelCollider : null;
             if (number < 0 || number >= shape.Wheels || controller == null || controller.SpringMaxLength <= 0f || wheel.WheelDisconnected) return;
             _heard[number] = Time.time;
-            if (shape.Single && _wheel != wheel) { _wheel = wheel as JWheelScript; _worn = true; }
-            if (shape.Single) FlangedWheel.Hide(_wheel);
+            if (shape.Flanged && _wheel != wheel) { _wheel = wheel as JWheelScript; _worn = true; }
+            if (shape.Flanged) FlangedWheel.Hide(_wheel);
             _slopes[number] = BogieMotion.Slope(shape, Data.Arm, controller.SpringLength / Data.Size);
             float along = (BogieMotion.Axle(shape, Data.Arm, _slopes[number]).x - BogieMotion.Axle(shape, Data.Arm, shape.Droop).x) * Data.Size * Data.Way(number);
 
@@ -81,9 +83,40 @@ namespace Tracks
             if (wheel != null && own != null) Physics.IgnoreCollision(wheel, own);
         }
 
+        private const float Watched = 6f, Look = 0.25f, Different = 0.02f;      // s, s, and a share of the weight
+        private static readonly MethodInfo Fit = typeof(BaseWheelScript).GetMethod("UpdateWheelColliderSettings", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        private static float _told = float.NegativeInfinity;
+        private readonly HashSet<BaseWheelScript> _fitted = new HashSet<BaseWheelScript>();
+        private float _fittedTo, _flown, _nextLook;
+
+        // The game has just made this wheel's spring for the craft's weight.
+        internal void Fitted(BaseWheelScript wheel)
+        {
+            _fitted.Add(wheel);
+            _fittedTo = TankLayout.WeightOf(PartScript.Part);
+        }
+
+        // Other mods' weight, such as armor plates, can come a moment after the wheels are made. Their springs are then made again.
+        private void WatchWeight()
+        {
+            if (_flown > Watched || Fit == null) return;
+            _flown += Time.fixedDeltaTime;
+            if (_flown < _nextLook || _fitted.Count == 0) return;
+            _nextLook = _flown + Look;
+            float before = _fittedTo, weight = TankLayout.WeightOf(PartScript.Part);
+            if (before <= 0f || Mathf.Abs(weight - before) <= Different * before) return;
+            foreach (BaseWheelScript wheel in new List<BaseWheelScript>(_fitted))
+                if (wheel != null && !wheel.WheelDisconnected && wheel.WheelCollider != null) Fit.Invoke(wheel, null);
+            _fittedTo = weight;
+            if (Time.time - _told < 1f) return;
+            _told = Time.time;
+            TracksPlugin.Log.LogInfo("Bogie springs fitted again: the craft weighs " + (weight / 9810f).ToString("n1") + " t, not " + (before / 9810f).ToString("n1") + " t");
+        }
+
         // Two wheels on one leaf spring press on the ground equally hard: its clamp rocks, so the spring's ends push on both arms alike.
         private void OnFixedUpdate(in CraftUpdateFrameData frame)
         {
+            WatchWeight();
             if (!Data.Shape.Leaf) return;
             ShareLoad(OnGround(0) && OnGround(1) ? BogieMotion.Shared(Force(_controllers[0]), Force(_controllers[1])) : 0f);
         }
@@ -137,7 +170,7 @@ namespace Tracks
 
         private void OnLateUpdate(in CraftUpdateFrameData frame)
         {
-            if (Data.Shape.Single) TurnWheels();
+            if (Data.Shape.Flanged) TurnWheels();
             if (_lost) return;
             float front = ArmSlope(0), rear = ArmSlope(1);
             if (PartScript.Culled || Mathf.Abs(front - _drawn[0]) + Mathf.Abs(rear - _drawn[1]) < 0.02f) return;
@@ -183,11 +216,12 @@ namespace Tracks
             // Not while the player is moving something.
             if (Mouse.current != null && Mouse.current.leftButton.isPressed) return;
             BogieAxles.Separate(PartScript.Part);
-            if (Data.Shape.Single)
+            if (Data.Shape.Flanged)
             {
                 FollowTrack();
                 WearWheel();
             }
+            else if (Data.Shape.Torsion) FollowGuides();
             PlaceWheels();
         }
 
@@ -219,6 +253,36 @@ namespace Tracks
             if (changed) Data.Refit();
         }
 
+        // The torsion bar's wheel stands where its Wheel Position says in the track it is in, wherever its plate is on the hull.
+        private void FollowGuides()
+        {
+            Vector2 guides = Data.Guides;
+            float half = Data.HalfTrack, at = Data.TrackAt;
+            if (_leader != null && Time.frameCount - _led <= Patience)
+            {
+                _alone = 0;
+                Transform track = _leader.PartScript.transform;
+                float place = Vector3.Dot(track.position - transform.TransformPoint(PartScript.Part.AttachPoints[0].Position), transform.right);
+                if (Mathf.Abs(Vector3.Dot(track.right, transform.right)) > 0.99f && place > 0.01f)
+                {
+                    guides = _leader.Data.GuideRows;
+                    half = _leader.Data.Size.HalfWidth;
+                    at = place;
+                }
+            }
+            else if (++_alone > Patience)
+            {
+                guides = Vector2.zero;
+                half = at = 0f;
+            }
+            AttachPointData point = PartScript.Part.AttachPoints[Data.Shape.FirstWheel];
+            PartScript part = point.PartConnections.Count > 0 ? point.PartConnections[0].GetOtherPart(PartScript.Part)?.PartScript : null;
+            JWheelScript wheel = part != null ? part.GetModifier<JWheelScript>() : null;
+            float offset = Data.Offset, mount = Data.Mount;
+            if (!Data.Beside(guides, half, at, wheel != null ? wheel.Wheel.TotalWidth * FlangedWheel.Scale(part.Part).x : 0f, wheel != null && wheel.Wheel.Duals)) return;
+            if (Mathf.Abs(Data.Offset - offset) > Settled || Mathf.Abs(Data.Mount - mount) > Settled) Data.Refit();
+        }
+
         // Any stock wheel on the Churchill bogie's axle becomes its flanged pair, and itself again when it is taken off.
         private void WearWheel()
         {
@@ -237,7 +301,15 @@ namespace Tracks
             for (int index = Data.Shape.FirstWheel; index < Data.Shape.FirstWheel + Data.Shape.Wheels; index++)
             {
                 AttachPointData point = PartScript.Part.AttachPoints[index];
-                if (point.PartConnections.Count == 0) continue;
+                if (point.PartConnections.Count == 0)
+                {
+                    if (Data.Shape.Torsion && (point.Position - Data.BarePoint(index)).sqrMagnitude > Settled * Settled)
+                    {
+                        point.Position = Data.BarePoint(index);
+                        PartScript.AttachPointScripts[index].transform.localPosition = point.Position;
+                    }
+                    continue;
+                }
                 PartScript part = point.PartConnections[0].GetOtherPart(PartScript.Part)?.PartScript;
                 JWheelScript wheel = part != null ? part.GetModifier<JWheelScript>() : null;
                 if (wheel == null || wheel.WheelCollider == null) continue;
