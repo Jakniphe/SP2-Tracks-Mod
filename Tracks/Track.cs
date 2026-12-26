@@ -1018,11 +1018,28 @@ namespace Tracks
             place.Middle = DeepAt(at, inwards, 0, ground, out _);
             place.Right = DeepAt(at, inwards, 1, ground, out _);
             int pins = repeats * 2;
-            Vector2 ahead = (path.Pins[pin + 1] - path.Pins[(pin + pins - 1) % pins]).normalized;
+            Vector2 next = (path.Pins[pin + 1] - at).normalized, last = (at - path.Pins[(pin + pins - 1) % pins]).normalized;
             float half = (link < 0.1f ? 2f : 1f) * link / 2f;
-            if (Highest(at, ahead, half, ground, out float peak, out float across, out float further, out _)) { place.Peak = peak; place.PeakSide = across; place.PeakAhead = further; }
-            else place.Peak = float.MinValue;
+            place.Peak = float.MinValue;
+            // Where the track bends, one plate would cut across the corner and reach into level ground: each link gets its own.
+            if (Vector2.Dot(next, last) > Straight) LookFor(place, at, (next + last).normalized, half, 0f, ground);
+            else
+            {
+                LookFor(place, at - last * (half / 2f), last, half / 2f, -half / 2f, ground);
+                LookFor(place, at + next * (half / 2f), next, half / 2f, half / 2f, ground);
+            }
             return count + 1;
+        }
+
+        private const float Straight = 0.99985f;    // cosine, 1 degree
+
+        // Keeps the highest ground under this plate, if it is higher than what the place already has. Off is where the plate's middle is along the track.
+        private void LookFor(TrackBend.Place place, Vector2 at, Vector2 ahead, float half, float off, LayerMask ground)
+        {
+            if (!Highest(at, ahead, half, ground, out float peak, out float across, out float further, out _) || peak <= place.Peak) return;
+            place.Peak = peak;
+            place.PeakSide = across;
+            place.PeakAhead = off + further;
         }
 
         // What holds a track that is driven and doesn't move, for the log.
