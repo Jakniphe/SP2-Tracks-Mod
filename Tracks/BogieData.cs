@@ -112,6 +112,32 @@ namespace Tracks
         // The flanged wheels, at 100% size. They stand on the rails of the track they run in; without one, on those a WWI track of this width has.
         public bool Follows => _trackAt > 0f;
         internal float TrackAt => _trackAt;
+        // With a plain wheel on its axle the Churchill bogie shows a pair of its own in that one's place. A Flanged Wheel shows itself.
+        internal bool OwnWheels { get; private set; }
+
+        internal void Carry(bool ownWheels)
+        {
+            if (OwnWheels == ownWheels) return;
+            OwnWheels = ownWheels;
+            _refreshPanel = true;
+            RecalculateMass(true);
+        }
+
+        // The tread radius, at 100% size, that a Flanged Wheel of this radius has on this bogie.
+        internal float Tread(float radius)
+        {
+            float tread = Mathf.Clamp(radius / _size, MinWheel, MaxWheel);
+            return CheekShift > 0f ? Mathf.Min(tread, WheelByShaft) : tread;
+        }
+
+        internal bool TakeWheel(float radius)
+        {
+            float tread = Tread(radius);
+            if (Mathf.Abs(tread - _wheel) < 1e-4f) return false;
+            _wheel = tread;
+            return true;
+        }
+
         public float WheelRadius => CheekShift > 0f ? Mathf.Min(_wheel, WheelByShaft) : _wheel;
         // What rolls: the treads on a track's rails, and the flanges' edges on anything flat.
         public float RollRadius => Follows && !_flat ? WheelRadius : WheelRadius + FlangeHeight;
@@ -131,7 +157,7 @@ namespace Tracks
         public float Travel => BogieMotion.Travel(Shape, Arm) * _size;
 
         // At 100% size, from the middle of the wheels to the hull.
-        public float Mount => Follows ? Shape.Torsion ? _trackAt / _size : Mathf.Max(_trackAt / _size, Nearest) : MountFor(_track) + _reach / _size;
+        public float Mount => !Follows ? MountFor(_track) + _reach / _size : Shape.Torsion ? _trackAt / _size : Mathf.Max(_trackAt / _size, Shape.Flanged ? Nearest : Shape.NearestMount + Widened);
         private float MountFor(float track) { return Mathf.Max((track / 2f + BogieShape.MountRoom) / _size, Shape.NearestMount + Widened); }
 
         // The guides of the track its wheel is in (TrackSize.GuideRows) and half that track's width, and the wheel it has: its width, m, and whether it has two tyres.
@@ -263,7 +289,7 @@ namespace Tracks
             if (name == nameof(_offset)) return () => Shape.Torsion && _place == WheelPlace.Free;
             if (name == nameof(_tyre)) return () => Shape.Leaf || Shape.Torsion && !Follows;
             if (name == nameof(_spread) || name == nameof(_leaves) || name == nameof(_load)) return () => Shape.Leaf;
-            if (name == nameof(_wheel)) return () => Shape.Flanged;
+            if (name == nameof(_wheel)) return () => Shape.Flanged && OwnWheels;
             if (name == nameof(_shaftAhead)) return () => Shape.Single;
             if (name == nameof(_track) || name == nameof(_reach)) return () => !Follows;
             if (name == nameof(_roller)) return () => Shape.RollerRadius > 0f;
@@ -318,6 +344,8 @@ namespace Tracks
         }
 
         // Where the middle of a tyre of this width goes: between the arms, or beside the arm with the others across from it.
+        // A flanged pair stands over the arm, a wheel on each side of it.
+        internal float PairPlace => Offset;
         internal float TyrePlace(int index, float width) { return Shape.WheelSide(index) * (Shape.PairGap * _size + width) / 2f + Offset; }
 
         internal float Hub(int index)
@@ -359,10 +387,12 @@ namespace Tracks
                 if (_wheelWidth > 0f) state.SetAttributeValue("wheel", _wheelWidth);
                 if (_duals) state.SetAttributeValue("duals", true);
             }
+            if (!Shape.Single && Follows) state.SetAttributeValue("trackAt", _trackAt);
             if (Shape.Single) state.SetAttributeValue("shaftAhead", _shaftAhead);
             if (Shape.Flanged)
             {
                 state.SetAttributeValue("wheelRadius", _wheel);
+                state.SetAttributeValue("ownWheels", OwnWheels);
                 if (Follows && _flat) state.SetAttributeValue("flat", true);
                 if (Follows) state.SetAttributeValue("rails", string.Join(" ", new[] { _railIn, _railOut, _trackAt }.Select(v => v.ToString("0.#####", CultureInfo.InvariantCulture))));
             }
@@ -395,9 +425,10 @@ namespace Tracks
             _load = Restored(stateElement, "load", 0f, 0f, 1f);
             _roller = (string)stateElement.Attribute("returnRoller") == Without ? Without : With;
             _wheel = Restored(stateElement, "wheelRadius", BogieShape.Churchill.TreadRadius, MinWheel, MaxWheel);
+            OwnWheels = Shape.Flanged && (string)stateElement.Attribute("ownWheels") != "false";
             _shaftAhead = (string)stateElement.Attribute("shaftAhead") == Without ? Without : With;
             RestoreRails((string)stateElement.Attribute("rails"));
-            if (Shape.Torsion) _trackAt = Restored(stateElement, "trackAt", 0f, 0f, MostTrack);
+            if (!Shape.Flanged) _trackAt = Restored(stateElement, "trackAt", 0f, 0f, MostTrack);
             _flat = (string)stateElement.Attribute("flat") == "true";
             _stiffness = Restored(stateElement, "stiffness", 1f, MinStiffness, MaxStiffness);
             _damper = Restored(stateElement, "damper", 1f, 0f, MaxDamper);
@@ -424,7 +455,7 @@ namespace Tracks
         }
 
         // kg
-        internal float Weight => (Shape.Mass + Shape.WidthMass * Widened + Shape.ArmMass * (Lengthened + Spread) + Shape.LoadMass * Load + (Shape.Leaf ? BogieSpring.Mass(Leaves, Load, Spread) - BogieSpring.Mass(BogieSpring.StandardLeaves, 0f, 0f) : 0f) + Shape.MountMass * (Shape.Torsion ? Mathf.Max(ShortestAxle, Mount - Shape.Mount + Offset / _size) : Mount - Shape.Mount) + (Shape.Flanged ? Shape.WheelMass * (_wheel * _wheel / (Shape.TreadRadius * Shape.TreadRadius) - 1f) : 0f) + (HasRoller ? Shape.RollerMass : 0f)) * _size * _size * _size;
+        internal float Weight => (Shape.Mass + Shape.WidthMass * Widened + Shape.ArmMass * (Lengthened + Spread) + Shape.LoadMass * Load + (Shape.Leaf ? BogieSpring.Mass(Leaves, Load, Spread) - BogieSpring.Mass(BogieSpring.StandardLeaves, 0f, 0f) : 0f) + Shape.MountMass * (Shape.Torsion ? Mathf.Max(ShortestAxle, Mount - Shape.Mount + Offset / _size) : Mount - Shape.Mount) + (Shape.Flanged ? Shape.WheelMass * ((OwnWheels ? _wheel * _wheel / (Shape.TreadRadius * Shape.TreadRadius) : 0f) - 1f) : 0f) + (HasRoller ? Shape.RollerMass : 0f)) * _size * _size * _size;
 
         // The part type has the standard bogie's mass; the game counts in units of 100 kg.
         // Its weight sits up in the bracket.

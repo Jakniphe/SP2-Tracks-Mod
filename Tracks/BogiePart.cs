@@ -42,30 +42,15 @@ namespace Tracks
                 Icon = shape.Icon,
                 Category = "Wheels",
                 Description = shape.Description,
-                Mass = shape.Mass + shape.RollerMass,
+                Mass = shape.Mass + shape.RollerMass - shape.WheelMass,
                 StudioScale = 1f,
-                AssemblyElement = shape.Flanged ? WithWheel(shape) : new XElement("Assembly", new XElement("Parts", Bogie(shape))),
+                AssemblyElement = new XElement("Assembly", new XElement("Parts", Bogie(shape))),
             };
         }
 
         private static XElement Bogie(BogieShape shape)
         {
             return new XElement("Part", new XAttribute("id", "1"), new XAttribute("partType", shape.PartTypeId), new XAttribute("position", "0,0,0"), new XAttribute("rotation", "0,0,0"));
-        }
-
-        // The Churchill bogie comes with a stock wheel on its axle, which does the rolling. FlangedWheel.cs.
-        private static XElement WithWheel(BogieShape shape)
-        {
-            BogieData data = new BogieData(shape);
-            Vector3 place = data.Point(shape.FirstWheel);
-            XElement wheel = XElement.Parse("<Part id='2' partType='JWheel-1' rotation='0,180,0' materials='4,0,4,10,1,4,4,4'>" +
-                "<JWheel.State turningAngle='0' turningAngleDampening='0' reversed='true' size='" + Number(FlangedWheel.Size(data)) + "' width='" + Number(FlangedWheel.Width(data)) + "' tire='TireStreetLowProfileSmooth' " +
-                "rim='RimOffRoad6' turningRate='150' brake='1' frictionPreset='Racing' tractionForward='1' tractionSideways='1' frictionForcePoint='0' duals='false' rimOffset='0.5' />" +
-                "<InputController.State activationGroup='0' invert='false' min='-1' max='1' input='Roll' zeroOnDeactivate='false' />" +
-                "<InputController.State activationGroup='0' invert='false' min='-1' max='1' input='Brake' zeroOnDeactivate='false' /></Part>");
-            wheel.SetAttributeValue("position", Number(place.x) + "," + Number(place.y) + "," + Number(place.z));
-            return new XElement("Assembly", new XElement("Parts", Bogie(shape), wheel), new XElement("Connections", new XElement("Connection",
-                new XAttribute("partA", "1"), new XAttribute("partB", "2"), new XAttribute("attachPointsA", shape.FirstWheel), new XAttribute("attachPointsB", "0"))));
         }
     }
 }

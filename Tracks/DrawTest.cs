@@ -20,6 +20,7 @@ namespace Tracks
 
         private void Update()
         {
+            Cost.Frame();
             Keyboard keys = Keyboard.current;
             if (started < 0f)
             {

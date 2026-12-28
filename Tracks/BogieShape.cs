@@ -29,16 +29,17 @@ namespace Tracks
         public Vector2[] Side, Outer;                   // for the collider: outline at the hull and at the outer face (z, y)
         public float OuterFace;
 
-        public float TreadRadius, WheelMass;            // of the wheels it comes with; kg for the pair at that size
+        public float TreadRadius, WheelMass;            // of its own wheels; kg for the pair at that size
 
         public bool Leaf => Style == BogieStyle.Leaf;   // one spring for both wheels
-        public bool Flanged => Style == BogieStyle.Churchill;   // comes with its own pair of flanged wheels
+        public bool Flanged => Style == BogieStyle.Churchill;   // for flanged wheels
         public bool Torsion => Style == BogieStyle.Torsion;     // an arm on a bar through the hull
         public bool Single => Flanged || Torsion;       // one axle
         public int FirstWheel => TopPoint ? 2 : 1;
         public int Wheels => Single ? 1 : Pairs ? 4 : 2;
         public float Mount => TrackWidth / 2f + MountRoom;
         public int End(int point) { return Single ? 1 : (point - FirstWheel) % 2; }                 // 0 front, 1 rear
+        public int Across(int point) { return !Pairs || point < FirstWheel ? -1 : FirstWheel + (point - FirstWheel + 2) % 4; }     // the point on the other side of the same arm
         public float WheelSide(int point) { return !Pairs ? 0f : point - FirstWheel < 2 ? 1f : -1f; }   // outside or inside of the arm
 
         private static readonly Vector2[] VvssOutline =
@@ -120,7 +121,7 @@ namespace Tracks
         public static readonly BogieShape Churchill = new BogieShape
         {
             Style = BogieStyle.Churchill, PartTypeId = "Tracks-Bogie-4", Name = "Churchill Bogie", Icon = "ChurchillBogie", Slots = 5, Paint = "6,6,4,4,4",
-            Description = "A tank suspension for one axle, as on the Churchill, with coil springs over it. It comes with its own pair of flanged steel wheels, which run on the rails of the British WWI track, or of the Ribbed one with Rail guides, and fit themselves to them. Bolt its inner side to the hull. (Tracks mod: a craft with this part needs the mod to open.)",
+            Description = "A tank suspension for one axle, as on the Churchill, with coil springs over it. Bolt its inner side to the hull and put a Flanged Wheel on its axle: it runs on the rails of the British WWI track, or of any track with Rail guides, and fits itself to them. (Tracks mod: a craft with this part needs the mod to open.)",
             Pieces = new[] { ("Bracket", "churchill_bracket"), ("Arm", "churchill_arm"), ("Wheels", "churchill_wheels"), ("Springs", "churchill_springs") },
             Gudgeon = -0.200f, Arm = 0.21732f, Droop = 38.41f, Up = 5.28f, TrackWidth = 0.52f, NearestMount = 0.242f, MountFrom = 0.170f, MountHeight = 0.12f,
             TopPoint = true, Mass = 172f, MountMass = 130f, WeightHeight = 0.05f, TreadRadius = 0.130f, WheelMass = 61f,

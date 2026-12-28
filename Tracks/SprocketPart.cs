@@ -124,20 +124,25 @@ namespace Tracks
             Mesh mesh = map.Mesh, source = Assets.Model(size.SprocketModel);   // the part's own copy
             Vector3[] points = size.SizeSprocket(source.vertices);
             bool rebuilt = mesh.vertexCount != points.Length || !mesh.name.Contains(source.name);
-            if (rebuilt) Copy(source, mesh, points);
-            else mesh.vertices = points;
+            Vector3[] normals = size.SizeSprocketNormals(source.normals);
+            if (rebuilt) Copy(source, mesh, points, normals);
+            else
+            {
+                mesh.vertices = points;
+                mesh.normals = normals;
+            }
             mesh.RecalculateBounds();
             if (rebuilt) paint.InitializeMaterial(map);                        // paint is stored in the mesh
             paint.OnMeshChanged();
         }
 
-        private static void Copy(Mesh source, Mesh mesh, Vector3[] points)
+        private static void Copy(Mesh source, Mesh mesh, Vector3[] points, Vector3[] normals)
         {
             mesh.Clear();
             mesh.name = source.name;
             mesh.indexFormat = source.indexFormat;
             mesh.vertices = points;
-            mesh.normals = source.normals;
+            mesh.normals = normals;
             mesh.uv = new Vector2[points.Length];
             mesh.subMeshCount = source.subMeshCount;
             for (int i = 0; i < source.subMeshCount; i++) mesh.SetTriangles(source.GetTriangles(i), i);
@@ -151,7 +156,7 @@ namespace Tracks
             if (models.TryGetValue(size, out Mesh mesh) && mesh != null) return mesh;
             Mesh source = Assets.Model(size.SprocketModel);
             mesh = new Mesh { name = source.name, hideFlags = HideFlags.HideAndDontSave };
-            Copy(source, mesh, size.SizeSprocket(source.vertices));
+            Copy(source, mesh, size.SizeSprocket(source.vertices), size.SizeSprocketNormals(source.normals));
             mesh.RecalculateBounds();
             return models[size] = mesh;
         }
@@ -212,7 +217,7 @@ namespace Tracks
     {
         private static void Postfix(List<Type> __result)
         {
-            foreach (Type ours in new[] { typeof(SprocketData), typeof(BogieData), typeof(TransmissionData) })
+            foreach (Type ours in new[] { typeof(SprocketData), typeof(BogieData), typeof(TransmissionData), typeof(FlangedWheelData) })
                 if (!__result.Contains(ours)) __result.Add(ours);
         }
     }
@@ -244,7 +249,7 @@ namespace Tracks
         {
             BogieShape bogie = BogiePart.ShapeOf(__instance);
             PartModifierData data = SprocketPart.Is(__instance) ? new SprocketData { Part = part } : bogie != null ? new BogieData(bogie) { Part = part } :
-                TransmissionPart.Is(__instance) ? new TransmissionData { Part = part } : (PartModifierData)null;
+                TransmissionPart.Is(__instance) ? new TransmissionData { Part = part } : FlangedPart.Wants(__instance, partElement) ? new FlangedWheelData { Part = part } : (PartModifierData)null;
             if (data == null) return;
             modifiers.Add(data);
             XElement state = partElement.Element(data.StateElementName);
@@ -282,7 +287,7 @@ namespace Tracks
                     if (__instance.Parts[i].Name == "Transmission") transmission = i;
                 }
                 DesignerPart below = transmission >= 0 ? __instance.Parts[transmission] : null;
-                __instance.Parts.InsertRange(after >= 0 ? after + 1 : __instance.Parts.Count, new[] { SprocketPart.ListEntry() }.Concat(BogieShape.All.Select(BogiePart.ListEntry)));
+                __instance.Parts.InsertRange(after >= 0 ? after + 1 : __instance.Parts.Count, new[] { SprocketPart.ListEntry() }.Concat(BogieShape.All.Select(BogiePart.ListEntry)).Append(FlangedPart.ListEntry()));
                 __instance.Parts.Insert(below != null ? __instance.Parts.IndexOf(below) + 1 : __instance.Parts.Count, TransmissionPart.ListEntry());
             }
             catch (Exception e) { TracksPlugin.Log.LogError("Couldn't add to the part list: " + e); }
@@ -294,7 +299,7 @@ namespace Tracks
     {
         private static void Prefix(DesignerPart part, ref Texture2D texture)
         {
-            if (part == null || (part.Icon != SprocketPart.Icon && Array.TrueForAll(BogieShape.All, s => s.Icon != part.Icon))) return;
+            if (part == null || (part.Icon != SprocketPart.Icon && part.Icon != FlangedPart.Icon && Array.TrueForAll(BogieShape.All, s => s.Icon != part.Icon))) return;
             try { texture = Assets.Picture(part.Icon); }
             catch (Exception e) { TracksPlugin.Log.LogError("Couldn't load the part's picture: " + e); }
         }

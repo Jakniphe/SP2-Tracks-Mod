@@ -17,9 +17,26 @@ namespace Tracks
 
         internal static bool Refuses(AttachPointData point, AttachPointData other)
         {
-            string TypeOf(AttachPointData p) { return p.AttachPointScript != null && p.AttachPointScript.PartScript != null ? p.AttachPointScript.PartScript.Part.PartType.PartTypeId : null; }
-            return Refuses(TypeOf(point), point.Id, TypeOf(other), other.Id);
+            string TypeOf(AttachPointData p) { return PartOf(p)?.PartType.PartTypeId; }
+            return Refuses(TypeOf(point), point.Id, TypeOf(other), other.Id) || Full(point, other) || Full(other, point);
         }
+
+        // A flanged pair takes both sides of an arm.
+        private static bool Full(AttachPointData point, AttachPointData wheel)
+        {
+            PartData bogie = PartOf(point);
+            int across = (BogiePart.ShapeOf(bogie?.PartType)?.Across(point.Id)).GetValueOrDefault(-1);
+            if (across < 0 || across >= bogie.AttachPoints.Count) return false;
+            bool pair = FlangedPart.Of(PartOf(wheel))?.IsPair == true;
+            foreach (PartConnection connection in bogie.AttachPoints[across].PartConnections)
+            {
+                PartData there = connection.GetOtherPart(bogie);
+                if (there != null && there != PartOf(wheel) && (pair || FlangedPart.Of(there)?.IsPair == true)) return true;
+            }
+            return false;
+        }
+
+        private static PartData PartOf(AttachPointData point) { return point.AttachPointScript != null && point.AttachPointScript.PartScript != null ? point.AttachPointScript.PartScript.Part : null; }
 
         // Takes bogies apart that were joined at their axles. One that nothing else holds stays as it is.
         internal static void Separate(PartData bogie)

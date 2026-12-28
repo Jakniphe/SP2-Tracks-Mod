@@ -276,8 +276,43 @@ namespace Tracks
             }
         }
 
-        public void Update(float angle)
+        private const float Still = 1e-4f, StillTurn = 4e-5f, Again = 0.2f;     // m, radians, and s after which the ground is felt again all the same
+        private bool late;                                        // the links have yet to follow the path
+        private Vector3 placedAt, placedAhead, placedUp;
+        private float placedTime = float.NegativeInfinity, longer;
+
+        // Since the links were last bent over the ground.
+        private bool Moved()
         {
+            return Time.time - placedTime > Again || (root.position - placedAt).sqrMagnitude > Still * Still || (root.forward - placedAhead).sqrMagnitude > StillTurn * StillTurn || (root.up - placedUp).sqrMagnitude > StillTurn * StillTurn;
+        }
+
+        private const float Beside = 2f;                          // m
+        private static readonly Plane[] sides = new Plane[6];
+
+        // In the camera's view or close beside it, now and not when the last frame was drawn.
+        private bool OnScreen()
+        {
+            Camera camera = Camera.main;
+            if (camera == null) return true;
+            GeometryUtility.CalculateFrustumPlanes(camera, sides);
+            Vector3 middle = root.TransformPoint(bounds.center);
+            float reach = bounds.extents.magnitude + Beside;
+            foreach (Plane side in sides) if (side.GetDistanceToPoint(middle) < -reach) return false;
+            return true;
+        }
+
+        private Aside laying;
+        private bool lay, laid, begun, inFlight;
+        private float layAngle, stepTime;
+
+        // Reads where everything is, and begins to lay the track there. Share: another processor core may do that until Update asks for it.
+        public void Begin(float angle, bool share)
+        {
+            Cost.Path.Start();
+            if (laying == null) laying = new Aside(Lay);
+            laying.Finish();
+            stepTime = Time.deltaTime;
             if (version != sprocket.Data.WheelsVersion) FindWheels();
             if (size != sprocket.Data.Size)
             {
@@ -286,7 +321,7 @@ namespace Tracks
                 connectors.Resize(size);
                 drawnAngle = float.NaN;
             }
-            bool flying = sprocket.LoadContext == CraftLoadContext.Flight;
+            bool flying = inFlight = sprocket.LoadContext == CraftLoadContext.Flight;
             circles.Clear();
             circles.Add(new TrackPath.Wheel { Radius = size.PinRadius });
             foreach (Runner runner in runners)
@@ -303,7 +338,8 @@ namespace Tracks
             if (flying && sprocket.Data.Slack > 0f) sway.Step(Time.deltaTime, path.Depth);
             float up = StraightUp(flying);
             float slack = Slack(flying);
-            bool lay = false;
+            lay = laid = false;
+            begun = true;
             if (Changed(angle) || Mathf.Abs(Mathf.DeltaAngle(up * Mathf.Rad2Deg, drawnUp * Mathf.Rad2Deg)) > 1f || Mathf.Abs(slack - drawnSlack) > 0.005f * slack || Mathf.Abs(sway.Pull - drawnPull) > 1e-3f)
             {
                 drawnAngle = angle;
@@ -316,18 +352,40 @@ namespace Tracks
                 path.LetGo = flipped ? HangsOff : flying && settled ? float.PositiveInfinity : LiftedOff * size.Scale;
                 path.Link = (size.Shoe + size.Connector) / 2f;
                 path.Pull = drawnPull = sway.Pull;
-                if (path.Outline(circles))
+                layAngle = angle;
+                lay = true;
+                laying.Begin(share);
+            }
+            Cost.Path.Stop();
+        }
+
+        // Only works with numbers, as it may run beside the game: nothing here may touch the scene.
+        private void Lay()
+        {
+            if (!path.Outline(circles)) return;
+            if (repeatsFor != circles.Count) usualLength = float.NaN;
+            drawnSlack = Slack(inFlight);
+            path.Build(drawnSlack, size.SharpestHang, layAngle, size.ToothStep, size.Shoe, size.Connector);
+            // The number of links only changes with the wheels, not as they bounce.
+            if (!inFlight || repeats == 0 || repeatsFor != circles.Count) repeats = path.BestCount(size.Shoe, size.Connector);
+            repeatsFor = circles.Count;
+            path.Lay(repeats, size.Shoe, size.Connector);
+            laid = true;
+        }
+
+        public void Update(float angle)
+        {
+            if (!begun) Begin(angle, false);
+            begun = false;
+            Cost.Path.Start();
+            bool flying = inFlight;
+            if (lay)
+            {
+                laying.Finish();
+                if (laid)
                 {
                     settled = true;
                     foreach (Runner runner in runners) if (runner.Circle >= 0 && !flipped) runner.Free = path.HasLetGo(runner.Circle);
-                    if (repeatsFor != circles.Count) usualLength = float.NaN;
-                    drawnSlack = Slack(flying);
-                    path.Build(drawnSlack, size.SharpestHang, angle, size.ToothStep, size.Shoe, size.Connector);
-                    // The number of links only changes with the wheels, not as they bounce.
-                    if (!flying || repeats == 0 || repeatsFor != circles.Count) repeats = path.BestCount(size.Shoe, size.Connector);
-                    repeatsFor = circles.Count;
-                    path.Lay(repeats, size.Shoe, size.Connector);
-                    lay = true;
                     if (flying) motion.Frame(path.Pins, repeats);
                     FindWrapped();
                 }
@@ -338,12 +396,23 @@ namespace Tracks
                     bones = new Transform[0];
                 }
             }
-            if (flying && bones.Length + (lay ? 1 : 0) > 0 && (lay || close && Hull != null && !Hull.IsSleeping()))
+            Cost.Path.Stop();
+            late |= laid;
+            // The links of a track that stands still are where they were, and those of one that is off the screen with its shadow only follow now and then.
+            if ((late || flying && bones.Length > 0 && close && Hull != null && !Hull.IsSleeping() && Moved()) && (!flying || bones.Length != repeats * 2 || Time.time - placedTime > Again || nearLinks.Visible || farLinks.Visible || OnScreen()))
             {
-                Bend();
-                lay = true;
+                if (flying)
+                {
+                    Cost.Bend.Start();
+                    Bend();
+                    Cost.Bend.Stop();
+                }
+                Cost.Place.Start();
+                Place();
+                Cost.Place.Stop();
+                late = false;
             }
-            if (lay) Place();
+            if (flying) used = Mathf.Lerp(longer, used, Mathf.Exp(-Time.deltaTime / SlackUsed));
             if (flying) TurnRollers(angle);
             if (nearLinks == null)
             {
@@ -434,7 +503,7 @@ namespace Tracks
             // Upside down it has let go of wheels, and all it went round them hangs.
             if (flipped && !float.IsNaN(usualLength)) return Mathf.Max(0.1f * set, set + Mathf.Max(0f, usualLength - tight) - used);
             if (!flying || float.IsNaN(usualLength)) usualLength = tight;
-            else usualLength = Mathf.Lerp(tight, usualLength, Mathf.Exp(-Time.deltaTime / SettleTime));
+            else usualLength = Mathf.Lerp(tight, usualLength, Mathf.Exp(-stepTime / SettleTime));
             return Mathf.Max(0.1f * set, TrackSway.Slack(set, usualLength - tight, sway.Bounce) - used);        // the ground takes some up
         }
 
@@ -509,11 +578,12 @@ namespace Tracks
         }
 
         // Every physics step: the wheels turn with the belt, and leave driving, braking and holding to the track.
-        public void CarryWheels(float belt, float side)
+        public void CarryWheels(float belt)
         {
+            laying?.Finish();
             RaiseWheels();
             Record(belt);
-            FeelSway(belt, side);
+            FeelSway(belt);
             if (sound != null) sound.Hear(bounds.center, belt, Grip.Contacts, size.LinkLength);
             foreach (Runner runner in runners)
             {
@@ -543,7 +613,7 @@ namespace Tracks
                 wheel.LongitudinalFrictionGrip = wheel.LateralFrictionGrip = 0f;
                 wheel.LongitudinalFrictionStiffness = wheel.LateralFrictionStiffness = 0f;
                 wheel.BrakeTorque = 0f;
-                float turning = Vector3.Dot(wheel.transform.right, sprocket.transform.right * side) < 0f ? -1f : 1f;
+                float turning = Vector3.Dot(wheel.transform.right, sprocket.transform.right * sprocket.Facing) < 0f ? -1f : 1f;
                 wheel.wheel.angularVelocity = turning * belt / RollingRadius(Radius(runner.Wheel), size.WheelSide, runner.Wrapped);
             }
         }
@@ -592,7 +662,7 @@ namespace Tracks
             rollers.RemoveAll(r => r.Bogie == null || !r.Bogie.isActiveAndEnabled || !parts.Contains(r.Bogie.PartScript.Part));
         }
 
-        private void FeelSway(float belt, float side)
+        private void FeelSway(float belt)
         {
             Rigidbody hull = Hull;
             if (hull == null || sprocket.Data.Slack <= 0f) return;
@@ -604,13 +674,13 @@ namespace Tracks
                 load += contact.Load;
             }
             Vector3 speed = hull.GetPointVelocity(sprocket.transform.position), up = sprocket.transform.TransformDirection(new Vector3(0f, Mathf.Cos(path.Up), Mathf.Sin(path.Up)));
-            sway.Feel(push * side, load, lastSpeed.HasValue ? Vector3.Dot(speed - lastSpeed.Value, up) : 0f, Time.fixedDeltaTime);
+            sway.Feel(push * sprocket.Facing, load, lastSpeed.HasValue ? Vector3.Dot(speed - lastSpeed.Value, up) : 0f, Time.fixedDeltaTime);
             lastSpeed = speed;
             if (swayLogged >= 60 || Time.time < swayLog + 2f || Mathf.Abs(belt) < 0.3f) return;
             swayLog = Time.time;
             swayLogged++;
             TracksPlugin.Log.LogInfo("Slack of sprocket #" + sprocket.PartScript.Part.Id + " at " + belt.ToString("n1") + " m/s: track pushes " + (push / 1000f).ToString("n1") + " kN with " + (load / 1000f).ToString("n0") + " kN on it, pull "
-                + sway.Pull.ToString("n2") + ", bounce " + sway.Bounce.ToString("n2") + ", deepest " + (path.Depth * 100f).ToString("n0") + " cm, side " + side.ToString("n0"));
+                + sway.Pull.ToString("n2") + ", bounce " + sway.Bounce.ToString("n2") + ", deepest " + (path.Depth * 100f).ToString("n0") + " cm, side " + sprocket.Side.ToString("n0"));
         }
 
         private void Record(float belt)
@@ -625,7 +695,7 @@ namespace Tracks
         private Rigidbody Hull => sprocket.PartScript.Body != null && sprocket.PartScript.Body.RigidBody != null ? sprocket.PartScript.Body.RigidBody.PhysxRigidBody : null;
 
         // How the tank moves: forward (m/s), turning towards this track's side when driving that way (rad/s), and how far this track is from its middle.
-        public bool Moving(float side, out float speed, out float turning, out float offset)
+        public bool Moving(out float speed, out float turning, out float offset)
         {
             speed = turning = offset = 0f;
             if (Grip.Length <= 0f) return false;
@@ -634,9 +704,9 @@ namespace Tracks
             Press leans = on == null ? presses.Concat(spans).FirstOrDefault(p => p.Contact.Touching) : null;
             if (body == null || on == null && leans == null) return false;
             Vector3 forward = on != null ? on.Forward : leans.Forward;
-            Vector3 right = sprocket.transform.right * side, up = Vector3.Cross(forward, right);
+            Vector3 right = sprocket.transform.right * sprocket.Facing, up = Vector3.Cross(forward, right);
             speed = Vector3.Dot(body.linearVelocity, forward);
-            turning = Vector3.Dot(body.angularVelocity, up) * side * Mathf.Sign(speed);
+            turning = Vector3.Dot(body.angularVelocity, up) * sprocket.Side * Mathf.Sign(speed);
             offset = Mathf.Abs(Vector3.Dot(sprocket.transform.position - body.worldCenterOfMass, right));
             return true;
         }
@@ -679,8 +749,9 @@ namespace Tracks
                 Feel(press, normal, press.Shape.Point, right, hull);
             }
             FeelSpans(right, hull);
-            foreach (Press press in presses.Concat(spans))
+            for (int i = 0; i < presses.Count + spans.Count; i++)
             {
+                Press press = i < presses.Count ? presses[i] : spans[i - presses.Count];
                 if (!press.Contact.Touching) continue;
                 carried += press.Load / 9.81f;
                 answers = Mathf.Min(answers, MassAt(hull, press.Point, press.Forward), MassAt(hull, press.Point, press.Side));
@@ -779,6 +850,7 @@ namespace Tracks
             {
                 float half = sprocket.PartScript.Aircraft.CenterOfMass.LoadedMass * 50f;
                 int at = 0, touching = 0;
+                bool level = Level(ground.Value);
                 bool sprung = runners.Exists(r => r.Contact.Touching && r.Wheel.WheelCollider.SpringMaxLength > 0f);
                 for (int i = 0; i < path.Runs; i++)
                 {
@@ -786,6 +858,16 @@ namespace Tracks
                     Vector2 ahead = (to - from).normalized;
                     float length = (to - from).magnitude, give = TrackSpan.Give(sprocket.Data.Slack, length);
                     int places = TrackSpan.Places(length);
+                    if (places == 0) continue;
+                    Vector2 inwards = new Vector2(ahead.y, -ahead.x);
+                    if (sprocket.transform.TransformDirection(new Vector3(0f, inwards.y, inwards.x)).y < 0.3f) continue;        // the top run
+                    bool clear = level && Lines(ahead) || Clear((from + to) / 2f, ahead, length / 2f, ground.Value);
+                    int before = touching;
+                    if (clear && !Proves())
+                    {
+                        for (int n = 0; n < places * 3; n++) Keep(ref at);
+                        continue;
+                    }
                     for (int n = 0; n < places; n++)
                     {
                         Vector2 here = Vector2.Lerp(from, to, (n + 0.5f) / places);
@@ -793,6 +875,7 @@ namespace Tracks
                         for (int side = -1; side <= 1; side++) touching += FeelPlace(ref at, ref lines, here, new Vector2(ahead.y, -ahead.x), side, i, give, ground.Value, right, hull);
                         touching += FeelBetween(ref at, lines, here, ahead, length / places / 2f, 0f, i, give, ground.Value, right, hull);
                     }
+                    if (clear && touching > before) TracksPlugin.Log.LogInfo("MISSED: ground pushes run " + i + " of sprocket #" + sprocket.PartScript.Part.Id + " in " + (touching - before) + " places where the plate found none");
                 }
                 Vector3 down = sprocket.transform.InverseTransformDirection(Vector3.down);
                 for (int i = 1; i < drawn.Count; i++)
@@ -800,6 +883,12 @@ namespace Tracks
                     if (drawn[i].Touch == TrackPath.Sides.Rest || !path.Lies(i, Mathf.Atan2(down.z, down.y), out float angle)) continue;
                     Vector2 here = drawn[i].Centre + TrackPath.Out(angle) * drawn[i].Radius, inside = -TrackPath.Out(angle);
                     float lines = 0f;
+                    if (sprocket.transform.TransformDirection(new Vector3(0f, inside.y, inside.x)).y < 0.3f) continue;
+                    if (level && Lines(new Vector2(-inside.y, inside.x)) && Covered(here) || Clear(here, new Vector2(-inside.y, inside.x), (size.Shoe + size.Connector) / 4f, ground.Value))
+                    {
+                        for (int n = 0; n < 2; n++) Keep(ref at);
+                        continue;
+                    }
                     for (int side = -1; side <= 1; side += 2) touching += FeelPlace(ref at, ref lines, here, inside, side, -1, 0f, ground.Value, right, hull);
                     // A sprung wheel feels the ground under the middle of the track itself.
                     touching += FeelBetween(ref at, lines, here, new Vector2(-inside.y, inside.x), (size.Shoe + size.Connector) / 4f, sprung ? TrackGround.Wide : 0f, -1, 0f, ground.Value, right, hull);
@@ -836,6 +925,7 @@ namespace Tracks
         private void LogPressed(Rigidbody hull, LayerMask? ground)
         {
             if (hull == null || ground == null || pressedLogged >= 40 || Time.time < pressedAt + 1f) return;
+            pressedAt = Time.time;
             float deepest = 0f, load = 0f;
             int places = 0;
             string on = "";
@@ -854,7 +944,6 @@ namespace Tracks
                 if (!(other is MeshCollider) || ((MeshCollider)other).convex) near = Mathf.Max(near, outer - (other.ClosestPoint(sprocket.transform.position) - sprocket.transform.position).magnitude);
             }
             if (deepest < 0.08f && on == "") return;
-            pressedAt = Time.time;
             pressedLogged++;
             TracksPlugin.Log.LogInfo("PRESSED track of sprocket #" + sprocket.PartScript.Part.Id + ": ground up to " + (deepest * 100f).ToString("n0") + " cm in its runs, " + places + " places carry " + (load / 1000f).ToString("n0") + " kN of " +
                 (sprocket.PartScript.Aircraft.CenterOfMass.LoadedMass * 0.981f).ToString("n0") + "; round the sprocket:" + (on == "" ? " nothing" : on + " " + (near * 100f).ToString("n0") + " cm"));
@@ -878,15 +967,111 @@ namespace Tracks
             return deep > lines + PlateOver && Mathf.Abs(across) >= outside ? PushAt(ref at, deep, hit, inwards, run, give, right, hull) : 0;
         }
 
-        private int PushAt(ref int at, float deep, RaycastHit hit, Vector3 inwards, int run, float give, Vector3 right, Rigidbody hull)
+        // Every place has its own, also while nothing touches it: it remembers how far the track is sheared there.
+        private bool Keep(ref int at)
         {
-            if (at >= MostSpans) return 0;
+            if (at >= MostSpans) return false;
             if (at == spans.Count)
             {
                 spans.Add(new Press());
                 Grip.Contacts.Add(spans[at].Contact);
             }
-            Press press = spans[at++];
+            at++;
+            return true;
+        }
+
+        private const float ProvesEvery = 2f;       // s
+        private float provedAt;
+
+        // Now and then a clear run is looked at place by place all the same, for the log.
+        private bool Proves()
+        {
+            if (Time.fixedTime < provedAt + ProvesEvery) return false;
+            if (Random.value > 0.2f) return false;      // not always the first run
+            provedAt = Time.fixedTime;
+            return true;
+        }
+
+        private const float ClearSide = 0.005f, ClearUnder = 0.002f;       // m
+        private readonly RaycastHit[] clearHits = new RaycastHit[32];
+
+        private const float AsLevel = 0.9995f;      // cosine
+        private Vector2 bottom;                     // the way the lower side runs
+
+        private float bottomFirst, bottomLast, bottomHigh;
+
+        // Whether a wheel's lowest place lies in that line too.
+        private bool Covered(Vector2 at)
+        {
+            float along = Vector2.Dot(at, bottom), link = (size.Shoe + size.Connector) / 4f;
+            return along - link >= bottomFirst && along + link <= bottomLast && at.x * bottom.y - at.y * bottom.x <= bottomHigh;
+        }
+
+        private bool Lines(Vector2 ahead) { return Vector2.Dot(ahead, bottom) > AsLevel; }
+
+        // Whether nothing comes up under all the runs and wheels that lie in one line along the bottom.
+        private bool Level(LayerMask ground)
+        {
+            Vector2 down = -TrackPath.Out(path.Up), all = Vector2.zero;
+            for (int i = 0; i < path.Runs; i++)
+            {
+                path.FreeRun(i, out Vector2 from, out Vector2 to);
+                Vector2 run = to - from;
+                if (Vector2.Dot(new Vector2(-run.y, run.x), down) > 0.97f * run.magnitude) all += run;
+            }
+            if (all.sqrMagnitude < 0.01f) return false;
+            bottom = all.normalized;
+            Vector2 inside = new Vector2(bottom.y, -bottom.x);
+            if (sprocket.transform.TransformDirection(new Vector3(0f, inside.y, inside.x)).y < 0.3f) return false;
+            float first = float.MaxValue, last = float.MinValue, low = float.MaxValue, high = float.MinValue, link = (size.Shoe + size.Connector) / 4f;
+            void Add(Vector2 point, float half)
+            {
+                float along = Vector2.Dot(point, bottom), up = Vector2.Dot(point, inside);
+                first = Mathf.Min(first, along - half);
+                last = Mathf.Max(last, along + half);
+                low = Mathf.Min(low, up - half * Askew);
+                high = Mathf.Max(high, up + half * Askew);
+            }
+            for (int i = 0; i < path.Runs; i++)
+            {
+                path.FreeRun(i, out Vector2 from, out Vector2 to);
+                if (!Lines((to - from).normalized)) continue;
+                Add(from, 0f);
+                Add(to, 0f);
+            }
+            for (int i = 1; i < drawn.Count; i++) if (Vector2.Dot(drawn[i].Centre, inside) - drawn[i].Radius <= low + 0.05f) Add(drawn[i].Centre - inside * drawn[i].Radius, link + drawn[i].Radius * Askew);
+            bottomFirst = first;
+            bottomLast = last;
+            bottomHigh = high + 0.001f;
+            if (last <= first || high - low > TrackSpan.Free) return false;     // the plate would lie on level ground
+            return Clear(bottom * ((first + last) / 2f) + inside * ((low + high) / 2f), bottom, (last - first) / 2f + Look * Askew, ground, (high - low) / 2f);
+        }
+
+        private const float Askew = 0.032f;         // the sine that goes with AsLevel
+
+        // Whether nothing under a piece of track comes up far enough to push it: one plate over all the places that are looked at one by one otherwise.
+        private bool Clear(Vector2 at, Vector2 ahead, float half, LayerMask ground, float uneven = 0f)
+        {
+            float side = shape.Edge, high = Mathf.Min(shape.EdgeDepth, shape.MiddleDepth), low = Mathf.Max(shape.EdgeDepth, shape.MiddleDepth);
+            if (shape.Stepped)
+            {
+                side = Mathf.Max(side, shape.Rim);
+                high = Mathf.Min(high, shape.RimDepth);
+                low = Mathf.Max(low, shape.RimDepth);
+            }
+            Vector3 forward = root.TransformDirection(new Vector3(0f, ahead.y, ahead.x)), inwards = root.TransformDirection(new Vector3(0f, -ahead.x, ahead.y));
+            Vector3 start = root.TransformPoint(new Vector3(0f, at.y, at.x)) + inwards * (Look - high + PlateHalf + uneven);
+            int found = Physics.BoxCastNonAlloc(start, new Vector3(side + ClearSide, PlateHalf, half + ClearSide), -inwards, clearHits, Quaternion.LookRotation(forward, inwards), Look - high + low - TrackSpan.Free + ClearUnder + 2f * uneven, ground, QueryTriggerInteraction.Ignore);
+            if (found == clearHits.Length) return false;
+            Transform craft = sprocket.PartScript.Aircraft.transform;
+            for (int h = 0; h < found; h++) if (!clearHits[h].collider.transform.IsChildOf(craft)) return false;
+            return true;
+        }
+
+        private int PushAt(ref int at, float deep, RaycastHit hit, Vector3 inwards, int run, float give, Vector3 right, Rigidbody hull)
+        {
+            if (!Keep(ref at)) return 0;
+            Press press = spans[at - 1];
             if (deep <= TrackSpan.Free || Vector3.Dot(hit.normal, inwards) < 0.3f) return 0;
             press.Under = hit.collider.attachedRigidbody;
             press.Load = deep;
@@ -904,7 +1089,12 @@ namespace Tracks
             if (moved.Length != lifts.Length) moved = new Vector2?[lifts.Length];
             System.Array.Clear(moved, 0, moved.Length);
             LayerMask? ground = Ground;
-            float longer = 0f;
+            longer = 0f;
+            placedAt = root.position;
+            placedAhead = root.forward;
+            placedUp = root.up;
+            placedTime = Time.time;
+            upwards = root.InverseTransformDirection(Vector3.up);
             int pins = repeats * 2;
             if (close && ground != null && pins > 2)
             {
@@ -940,10 +1130,9 @@ namespace Tracks
                 lifts[pins] = lifts[0];
                 LogCrumpled(start, low, step);
             }
-            used = Mathf.Lerp(longer, used, Mathf.Exp(-Time.deltaTime / SlackUsed));
         }
 
-        private float crumpledAt = float.NegativeInfinity;
+        private float crumpledAt = float.NegativeInfinity, foldedAt = float.NegativeInfinity;
         private int crumpledLogged;
 
         private const float Folds = 7f;             // degrees from one link to the next, the wrong way
@@ -951,7 +1140,8 @@ namespace Tracks
         // For the log: links under the wheels that fold in towards them, with what the path, the ground and the springs have to do with it.
         private void LogCrumpled(int start, int low, int step)
         {
-            if (crumpledLogged >= 30 || Time.time < crumpledAt + 2f) return;
+            if (crumpledLogged >= 30 || Time.time < crumpledAt + 2f || Time.time < foldedAt + 0.25f) return;
+            foldedAt = Time.time;
             int pins = repeats * 2, worst = -1;
             float most = Folds;
             for (int n = 2; n < low - 2; n++)
@@ -997,10 +1187,12 @@ namespace Tracks
             return new Vector2(ahead.y, -ahead.x);
         }
 
+        private Vector3 upwards;                                  // the real way up, seen from the track
+
         private bool LooksDown(int pin)
         {
             Vector2 inside = Inside(pin);
-            return root.TransformDirection(new Vector3(0f, inside.y, inside.x)).y > 0.3f;
+            return inside.y * upwards.y + inside.x * upwards.z > 0.3f;
         }
 
         private int LookUnder(int pin, float along, int count, LayerMask ground)
@@ -1055,9 +1247,9 @@ namespace Tracks
         }
 
         // Reads what is under each wheel. Side is +1 when the sprocket's X points to the craft's right.
-        public void FeelGround(float side)
+        public void FeelGround()
         {
-            Vector3 right = sprocket.transform.right * side;
+            Vector3 right = sprocket.transform.right * sprocket.Facing;
             Rigidbody hull = Hull;
             float first = float.MaxValue, last = float.MinValue, carried = 0f, answers = float.MaxValue;
             foreach (Runner runner in runners)
@@ -1142,8 +1334,9 @@ namespace Tracks
                 Rigidbody under = wheel.HitCollider != null ? wheel.HitCollider.attachedRigidbody : null;
                 if (under != null) under.AddForceAtPosition(-force, wheel.HitPoint);
             }
-            foreach (Press press in presses.Concat(spans))
+            for (int i = 0; i < presses.Count + spans.Count; i++)
             {
+                Press press = i < presses.Count ? presses[i] : spans[i - presses.Count];
                 if (!press.Contact.Touching) continue;
                 Vector3 force = (press.Forward * press.Contact.Force.x + press.Side * press.Contact.Force.y) * ToGameForce;
                 if (press.Shape == null) force += press.Normal * press.Load * ToGameForce;      // elsewhere the solid shape is pushed already

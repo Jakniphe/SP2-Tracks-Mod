@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Tracks
 {
-    // Looks at a few links each frame for ground above their outer face, and logs where on the track it is.
+    // Looks at a few links ten times a second for ground above their outer face, and logs where on the track it is.
     internal sealed class ClipCheck
     {
         private const int PerFrame = 6, MostLogged = 40;
@@ -11,11 +11,13 @@ namespace Tracks
 
         private readonly RaycastHit[] hits = new RaycastHit[8];
         private int next, logged;
-        private float loggedAt;
+        private const float Every = 0.1f;           // s
+        private float loggedAt, lookedAt;
 
         public void Look(Transform craft, Transform root, List<Vector2> pins, int count, float outer, LayerMask ground, Rigidbody hull, System.Func<Vector2, string> near, Vector2[] lifts)
         {
-            if (logged >= MostLogged || count < 2 || hull == null) return;
+            if (logged >= MostLogged || count < 2 || hull == null || Time.time < lookedAt + Every) return;
+            lookedAt = Time.time;
             for (int n = 0; n < PerFrame; n++)
             {
                 next = (next + 1) % count;

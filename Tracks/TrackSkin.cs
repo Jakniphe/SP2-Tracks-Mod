@@ -75,6 +75,9 @@ namespace Tracks
             renderer.shadowCastingMode = shadows;
         }
 
+        // On screen, or its shadow is.
+        public bool Visible => renderer.isVisible;
+
         public void Hide() { renderer.enabled = false; }
 
         // Bones holds a transform for each of the links; bounds is where they are, seen from the root.
@@ -210,6 +213,7 @@ namespace Tracks
             near = model.GetComponent<MeshRenderer>();
             Mesh mesh = Object.Instantiate(Assets.Model(size.SprocketModel + "_far"));
             mesh.vertices = size.SizeSprocket(mesh.vertices);
+            mesh.normals = size.SizeSprocketNormals(mesh.normals);
             mesh.RecalculateBounds();
             GameObject simple = new GameObject("Far") { layer = 21 };
             simple.transform.SetParent(model, false);

@@ -149,11 +149,11 @@ namespace Tracks
             if (_wheel == null || _wheel.WheelDisconnected)
             {
                 _lost = _worn;
-                if (_worn && _wheel != null) _flanged.SetParent(_wheel.transform, true);
+                if (_worn && _wheel != null && Data.OwnWheels) _flanged.SetParent(_wheel.transform, true);
                 else BogieModel.Show(_flanged, false);
                 return;
             }
-            BogieModel.Show(_flanged, true);
+            BogieModel.Show(_flanged, Data.OwnWheels);
             WheelController controller = _wheel.WheelCollider;
             if (controller == null || PartScript.Culled) return;
             float way = Vector3.Dot(controller.transform.right, transform.right) < 0f ? -1f : 1f;
@@ -222,6 +222,7 @@ namespace Tracks
                 WearWheel();
             }
             else if (Data.Shape.Torsion) FollowGuides();
+            else FollowRails();
             PlaceWheels();
         }
 
@@ -251,6 +252,29 @@ namespace Tracks
             }
             else if (Data.Follows && ++_alone > Patience) changed = Data.Follow(0f, 0f, 0f);
             if (changed) Data.Refit();
+        }
+
+        // With Flanged Wheels on it, any other bogie reaches out from the hull until they are in the middle of their track.
+        private void FollowRails()
+        {
+            bool changed = false;
+            if (_leader != null && Time.frameCount - _led <= Patience && HasFlanged())
+            {
+                _alone = 0;
+                Transform track = _leader.PartScript.transform;
+                float at = Vector3.Dot(track.position - transform.TransformPoint(PartScript.Part.AttachPoints[0].Position), transform.right);
+                if (Mathf.Abs(Vector3.Dot(track.right, transform.right)) > 0.99f && at > 0.01f) changed = Data.Follow(0f, 0f, at);
+            }
+            else if (Data.Follows && ++_alone > Patience) changed = Data.Follow(0f, 0f, 0f);
+            if (changed) Data.Refit();
+        }
+
+        private bool HasFlanged()
+        {
+            for (int i = Data.Shape.FirstWheel; i < Data.Shape.FirstWheel + Data.Shape.Wheels; i++)
+                foreach (PartConnection connection in PartScript.Part.AttachPoints[i].PartConnections)
+                    if (FlangedPart.Of(connection.GetOtherPart(PartScript.Part)) != null) return true;
+            return false;
         }
 
         // The torsion bar's wheel stands where its Wheel Position says in the track it is in, wherever its plate is on the hull.
@@ -283,7 +307,7 @@ namespace Tracks
             if (Mathf.Abs(Data.Offset - offset) > Settled || Mathf.Abs(Data.Mount - mount) > Settled) Data.Refit();
         }
 
-        // Any stock wheel on the Churchill bogie's axle becomes its flanged pair, and itself again when it is taken off.
+        // A plain wheel on the Churchill bogie's axle becomes its flanged pair, and itself again when it is taken off. A Flanged Wheel keeps its look, and the bogie takes its size.
         private void WearWheel()
         {
             AttachPointData point = PartScript.Part.AttachPoints[Data.Shape.FirstWheel];
@@ -291,8 +315,11 @@ namespace Tracks
             JWheelScript wheel = part != null ? part.GetModifier<JWheelScript>() : null;
             if (_wheel != null && _wheel != wheel) FlangedWheel.Restore(_wheel);
             _wheel = wheel;
+            FlangedWheelData flanged = FlangedPart.Of(wheel != null ? part.Part : null);
+            Data.Carry(wheel != null && flanged == null);
+            if (flanged != null && Data.TakeWheel(flanged.OwnRadius)) Data.Refit();
             if (wheel != null) FlangedWheel.Fit(wheel, Data);
-            BogieModel.Show(transform.Find(BogieModel.RootName).Find(BogieModel.Wheels), wheel != null);
+            BogieModel.Show(transform.Find(BogieModel.RootName).Find(BogieModel.Wheels), Data.OwnWheels);
         }
 
         // Puts the connected wheels on their axles, with the tyre in the middle between the arms or close beside its arm.
@@ -303,7 +330,7 @@ namespace Tracks
                 AttachPointData point = PartScript.Part.AttachPoints[index];
                 if (point.PartConnections.Count == 0)
                 {
-                    if (Data.Shape.Torsion && (point.Position - Data.BarePoint(index)).sqrMagnitude > Settled * Settled)
+                    if ((Data.Shape.Torsion || Data.Shape.Pairs) && (point.Position - Data.BarePoint(index)).sqrMagnitude > Settled * Settled)
                     {
                         point.Position = Data.BarePoint(index);
                         PartScript.AttachPointScripts[index].transform.localPosition = point.Position;
@@ -313,7 +340,8 @@ namespace Tracks
                 PartScript part = point.PartConnections[0].GetOtherPart(PartScript.Part)?.PartScript;
                 JWheelScript wheel = part != null ? part.GetModifier<JWheelScript>() : null;
                 if (wheel == null || wheel.WheelCollider == null) continue;
-                float place = Data.TyrePlace(index, wheel.Wheel.TotalWidth * FlangedWheel.Scale(part.Part).x) + Vector3.Dot(part.transform.position - wheel.WheelCollider.transform.position, transform.right);
+                bool over = Data.Shape.Pairs && FlangedPart.Of(part.Part)?.IsPair == true;
+                float place = (over ? Data.PairPlace : Data.TyrePlace(index, wheel.Wheel.TotalWidth * FlangedWheel.Scale(part.Part).x)) + Vector3.Dot(part.transform.position - wheel.WheelCollider.transform.position, transform.right);
                 if (Mathf.Abs(place - Data.Hub(index)) > Settled)
                 {
                     Data.SetHub(index, place);

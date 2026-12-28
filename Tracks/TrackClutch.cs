@@ -80,6 +80,8 @@ namespace Tracks
 
         internal static bool Spins(bool asked, bool spinning, float speed) { return asked && speed < (spinning ? SpinUpTo : SpinBelow); }
 
+        public IReadOnlyList<SprocketScript> Sprockets => sprockets;
+
         public void Add(SprocketScript sprocket) { if (!sprockets.Contains(sprocket)) sprockets.Add(sprocket); }
 
         // Every physics step; more than one sprocket may ask.

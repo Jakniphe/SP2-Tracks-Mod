@@ -44,14 +44,26 @@ namespace Tracks
             public float In, Out;
             public float InBase, OutBase;   // the angles of the tight runs before and after
             public float Loose = 1f;        // the curve of the run after it, compared with a track without drive
+
+            // Worked out once, from the wheel and the tight runs.
+            public Vector2 Centre;
+            public float Radius, Flat, LinkTurn;                    // Flat: the circle of the pins of links that lie round it; LinkTurn: the angle of half a link
+            public bool Links;
+            public float CosIn, TanIn, CosOut, TanOut;
+
+            // For the angles In and Out.
+            public float EndsIn = float.NaN, EndsOut = float.NaN;
+            public Vector2 Arrives, Leaves, WayIn, WayOut;          // where the runs end and start, and outwards there
+            public bool Moved;                                      // in the last pass
         }
 
         // The free run from one stop to the next, a cubic curve: ends, and direction times length at the ends.
-        private struct Run
+        private sealed class Run
         {
             public Vector2 A, B, AheadA, AheadB;
             public float Curve;
             public float Sag;               // how far the hanging turns each end up or down, over the run's length
+            public bool Changed;            // in this pass
         }
 
         private const float Same = 1e-5f;
@@ -68,7 +80,13 @@ namespace Tracks
         public float Stretch { get; private set; } = 1f;
         public bool Meshed { get; private set; }                        // the pins sit in the sprocket's teeth
         public float TightLength { get; private set; }
-        public float Up { get; set; }                                   // the angle of straight up
+        public float Up                                                 // the angle of straight up
+        {
+            get { return up; }
+            set { up = value; upward = Out(value); right = Ahead(value); }
+        }
+        private float up;
+        private Vector2 upward = Out(0f), right = Ahead(0f);
         public float Pull { get; set; }                                 // -1..1, above 0 when the sprocket pulls on the run that arrives at it
         public float Link { get; set; }                                 // m from pin to pin: a link is flat, so on a wheel its pins stand further out than its middle
         public bool KeepSides { get; set; }                             // a wheel stays on its side of the track when it moves nearer to the other
@@ -139,8 +157,8 @@ namespace Tracks
             for (int i = 0; i < turns.Count; i++)
             {
                 float before = turns[i].Angle, after = turns[Next(i)].Angle + (Next(i) <= i ? 2f * Mathf.PI : 0f);
-                foreach (Contact contact in contacts[i]) stops.Add(new Stop { Wheel = contact.Wheel, In = before, Out = before, InBase = before, OutBase = before });
-                stops.Add(new Stop { Wheel = turns[i].To, Outline = true, In = before, Out = after, InBase = before, OutBase = after });
+                foreach (Contact contact in contacts[i]) stops.Add(Prepare(new Stop { Wheel = contact.Wheel, In = before, Out = before, InBase = before, OutBase = before }));
+                stops.Add(Prepare(new Stop { Wheel = turns[i].To, Outline = true, In = before, Out = after, InBase = before, OutBase = after }));
             }
             Settle(0f);
             TightLength = RunLength();
@@ -171,41 +189,66 @@ namespace Tracks
         }
 
         // 1 for a run along the bottom, 0 for one that is clearly sloped or on another side.
-        private float Level(float angle)
+        private float Level(float angle) { return LevelFor(Mathf.Cos(angle - Up)); }
+
+        private static float LevelFor(float cos)
         {
-            float level = Mathf.InverseLerp(0.9f, 0.985f, -Mathf.Cos(angle - Up));
+            if (cos >= -0.9f) return 0f;
+            float level = Mathf.InverseLerp(0.9f, 0.985f, -cos);
             return level * level * (3f - 2f * level);
         }
 
-        // Where the pins go round. Links lie flat, so where they wrap a wheel their pins stand out from it; a track that only bends over a wheel stays on it.
-        private float PinCircle(Stop stop)
+        private Stop Prepare(Stop stop)
         {
-            float radius = wheels[stop.Wheel].Radius;
-            if (stop.Wheel == 0 || Link <= 0f) return radius;
-            return Mathf.Lerp(radius, FlatCircle(radius), Wrapped(stop));
+            Wheel wheel = wheels[stop.Wheel];
+            stop.Centre = wheel.Centre;
+            stop.Radius = wheel.Radius;
+            stop.Links = stop.Wheel != 0 && Link > 0f;
+            stop.Flat = FlatCircle(wheel.Radius);
+            stop.LinkTurn = Mathf.Atan(Link / 2f / wheel.Radius);
+            stop.CosIn = Mathf.Cos(stop.InBase - Up);
+            stop.TanIn = Mathf.Tan(stop.InBase - Up);
+            stop.CosOut = Mathf.Cos(stop.OutBase - Up);
+            stop.TanOut = Mathf.Tan(stop.OutBase - Up);
+            return stop;
         }
+
+        // Where the pins go round. Links lie flat, so where they wrap a wheel their pins stand out from it; a track that only bends over a wheel stays on it.
+        private static float PinCircle(Stop stop) { return stop.Links ? Mathf.Lerp(stop.Radius, stop.Flat, Mathf.InverseLerp(0.55f, 1.3f, (stop.Out - stop.In) / (2f * stop.LinkTurn))) : stop.Radius; }
 
         // Through both pins of a link whose middle touches the wheel.
         private float FlatCircle(float radius) { return Mathf.Sqrt(radius * radius + Link * Link / 4f); }
 
-        // Where the run before a wheel ends, or the one after it starts. The pins come in on their own circle, but a run along the ground stays down,
+        // Where the run before a wheel ends, and the one after it starts. The pins come in on their own circle, but a run along the ground stays down,
         // and there a link lies flat until the wheel has passed its middle: the track rises half a link away from the wheel.
-        private Vector2 RunEnd(Stop stop, bool leaving)
+        private void FindEnds(Stop stop)
         {
-            float radius = wheels[stop.Wheel].Radius, angle = leaving ? stop.Out : stop.In, other = leaving ? stop.In : stop.Out, level = Level(angle);
-            Vector2 centre = wheels[stop.Wheel].Centre, end = centre + Out(angle) * Mathf.Lerp(PinCircle(stop), radius, level);
-            float rises = Level(other) * (1f - level);
-            if (stop.Wheel == 0 || Link <= 0f || rises <= 0f) return end;
-            Vector2 flat = stop.Out - stop.In < Mathf.Atan(Link / 2f / radius)
-                ? centre + Out(other) * radius + Ahead(other) * (leaving ? Link / 2f : -Link / 2f)
-                : centre + Out(angle) * FlatCircle(radius);
+            if (stop.EndsIn == stop.In && stop.EndsOut == stop.Out) return;
+            stop.EndsIn = stop.In;
+            stop.EndsOut = stop.Out;
+            stop.WayIn = Out(stop.In);
+            stop.WayOut = stop.Out == stop.In ? stop.WayIn : Out(stop.Out);
+            float circle = PinCircle(stop), levelIn = LevelFor(stop.WayIn.x * upward.x + stop.WayIn.y * upward.y), levelOut = LevelFor(stop.WayOut.x * upward.x + stop.WayOut.y * upward.y);
+            stop.Arrives = End(stop, stop.WayIn, stop.WayOut, circle, levelIn, levelOut, -Link / 2f);
+            stop.Leaves = End(stop, stop.WayOut, stop.WayIn, circle, levelOut, levelIn, Link / 2f);
+        }
+
+        private static Vector2 End(Stop stop, Vector2 way, Vector2 other, float circle, float level, float otherLevel, float half)
+        {
+            float from = circle + (stop.Radius - circle) * level, rises = otherLevel * (1f - level);
+            Vector2 end = new Vector2(stop.Centre.x + way.x * from, stop.Centre.y + way.y * from);
+            if (!stop.Links || rises <= 0f) return end;
+            Vector2 flat = stop.Out - stop.In < stop.LinkTurn
+                ? new Vector2(stop.Centre.x + other.x * stop.Radius + other.y * half, stop.Centre.y + other.y * stop.Radius - other.x * half)
+                : new Vector2(stop.Centre.x + way.x * stop.Flat, stop.Centre.y + way.y * stop.Flat);
             return Vector2.Lerp(end, flat, rises);
         }
 
         // The pins' way round a wheel: straight on until they are on their circle, along it, and straight off. A short way has one corner. Gives its length.
         private float Wrap(Stop stop, bool add)
         {
-            Vector2 centre = wheels[stop.Wheel].Centre, start = RunEnd(stop, false), end = RunEnd(stop, true);
+            FindEnds(stop);
+            Vector2 centre = stop.Centre, start = stop.Arrives, end = stop.Leaves;
             float turn = stop.Out - stop.In;
             // How far out the two runs pass the axle, and how far along them the ends are from there.
             float a = Vector2.Dot(start - centre, Out(stop.In)), b = Vector2.Dot(end - centre, Out(stop.Out));
@@ -276,7 +319,19 @@ namespace Tracks
                 Roll(Mathf.Repeat(sprocketAngle, toothStep) / toothStep * (shoe + connector));
             }
             Length = Tail();
+            count = Points.Count;
+            if (xs.Length < count) { xs = new float[count * 2]; ys = new float[count * 2]; ats = new float[count * 2]; }
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 point = Points[i];
+                xs[i] = point.x;
+                ys[i] = point.y;
+                ats[i] = Distance[i];
+            }
         }
+
+        private float[] xs = new float[0], ys = new float[0], ats = new float[0];      // the points and distances, for the pins
+        private int count;
 
         // Finds the curve whose hanging runs take up the slack. The extra length grows with the square of the curve.
         private void Hang(float slack, float sharpest)
@@ -322,74 +377,88 @@ namespace Tracks
             Balance(curve);
         }
 
+        // A stop only changes with itself and the runs beside it, and a run with the stops at its ends: what has come to rest isn't worked out again.
         private void Balance(float curve)
         {
+            while (runs.Count > stops.Count) { spare.Push(runs[runs.Count - 1]); runs.RemoveAt(runs.Count - 1); }
+            while (runs.Count < stops.Count) runs.Add(spare.Count > 0 ? spare.Pop() : new Run());
+            foreach (Stop stop in stops) stop.Moved = true;
             for (int pass = 0; pass < 20; pass++)
             {
                 float change = 0f;
-                runs.Clear();
-                for (int i = 0; i < stops.Count; i++)
-                {
-                    Run run = Between(stops[i], stops[(i + 1) % stops.Count], curve);
-                    runs.Add(run);
-                }
+                FindRuns(curve);
+                Run before = runs[stops.Count - 1];
+                bool changed = before.Changed;
                 for (int i = 0; i < stops.Count; i++)
                 {
                     Stop stop = stops[i];
-                    Run before = runs[(i + stops.Count - 1) % stops.Count], after = runs[i];
+                    Run after = runs[i];
+                    if (!changed && !after.Changed && !stop.Moved) { before = after; continue; }
+                    changed = after.Changed;
                     // Along the wheel, the end of a hanging run turns back against its own movement.
-                    float radius = wheels[stop.Wheel].Radius;
-                    float arrive = Mathf.Lerp(stop.In, Near(Heading(before.B - before.A + Upward * before.Sag), stop.InBase), 1f / (1f + before.Curve * radius / 2f));
-                    float leave = Mathf.Lerp(stop.Out, Near(Heading(after.B - after.A - Upward * after.Sag), stop.OutBase), 1f / (1f + after.Curve * radius / 2f));
-                    stop.Pinned = leave < arrive - 1e-4f;
+                    float arrive = Mathf.Lerp(stop.In, Near(Mathf.Atan2(before.A.y - before.B.y - upward.y * before.Sag, before.B.x - before.A.x + upward.x * before.Sag), stop.InBase), 1f / (1f + before.Curve * stop.Radius / 2f));
+                    float leave = Mathf.Lerp(stop.Out, Near(Mathf.Atan2(after.A.y - after.B.y + upward.y * after.Sag, after.B.x - after.A.x - upward.x * after.Sag), stop.OutBase), 1f / (1f + after.Curve * stop.Radius / 2f));
+                    bool pinned = leave < arrive - 1e-4f;
                     if (leave < arrive) arrive = leave = (arrive + leave) / 2f;
-                    change = Mathf.Max(change, Mathf.Abs(arrive - stop.In), Mathf.Abs(leave - stop.Out));
+                    change = Mathf.Max(change, Mathf.Max(Mathf.Abs(arrive - stop.In), Mathf.Abs(leave - stop.Out)));
+                    stop.Moved = arrive != stop.In || leave != stop.Out || pinned != stop.Pinned;
+                    stop.Pinned = pinned;
                     stop.In = arrive;
                     stop.Out = leave;
+                    before = after;
                 }
                 if (change < 1e-5f) break;
             }
-            runs.Clear();
-            for (int i = 0; i < stops.Count; i++) runs.Add(Between(stops[i], stops[(i + 1) % stops.Count], curve));
+            FindRuns(curve);
         }
 
-        private Vector2 Upward => Out(Up);
+        private void FindRuns(float curve)
+        {
+            Stop from = stops[0], first = from;
+            for (int i = 0; i < stops.Count; i++)
+            {
+                Stop to = i + 1 < stops.Count ? stops[i + 1] : first;
+                runs[i].Changed = from.Moved || to.Moved;
+                if (runs[i].Changed) Between(runs[i], from, to, curve);
+                from = to;
+            }
+        }
+
+        private readonly Stack<Run> spare = new Stack<Run>();
+
+        private Vector2 Upward => upward;
 
         private static float Heading(Vector2 ahead) { return Mathf.Atan2(-ahead.y, ahead.x); }
 
-        private Run Between(Stop from, Stop to, float curve)
+        private void Between(Run run, Stop from, Stop to, float curve)
         {
-            Run run = new Run
-            {
-                A = RunEnd(from, true),
-                B = RunEnd(to, false)
-            };
-            Vector2 gap = run.B - run.A;
-            float across = Vector2.Dot(gap, Ahead(Up)), rise = Vector2.Dot(gap, Upward);
+            FindEnds(from);
+            FindEnds(to);
+            run.A = from.Leaves;
+            run.B = to.Arrives;
+            Vector2 gap = new Vector2(run.B.x - run.A.x, run.B.y - run.A.y);
+            float across = gap.x * right.x + gap.y * right.y, rise = gap.x * upward.x + gap.y * upward.y;
             run.Curve = Mathf.Min(curve * from.Loose, sharpest);
             run.Sag = run.Curve * across * across / 2f;
             if (across < 0f && !HangsFree)
             {
                 // On the underside the track hangs away from the wheels, but not below the ground: neither end turns past the next run.
                 float most = from.Outline && to.Outline ? Mathf.Abs(rise) : 0f;
-                float last = from.InBase - Up, next = to.OutBase - Up;
-                if (Mathf.Cos(last) < -0.05f) most = Mathf.Min(most, rise + across * Mathf.Tan(last));
-                if (Mathf.Cos(next) < -0.05f) most = Mathf.Min(most, -across * Mathf.Tan(next) - rise);
+                if (from.CosIn < -0.05f) most = Mathf.Min(most, rise + across * from.TanIn);
+                if (to.CosOut < -0.05f) most = Mathf.Min(most, -across * to.TanOut - rise);
                 // It comes up to that little by little, so the other runs never have to take the rest at once.
                 run.Sag = most > 1e-6f ? run.Sag / Mathf.Sqrt(1f + run.Sag * run.Sag / (most * most)) : 0f;
             }
-            run.AheadA = gap - Upward * run.Sag;
-            if (from.Pinned) run.AheadA = Ahead(from.Out) * run.AheadA.magnitude;
-            run.AheadB = gap + Upward * run.Sag;
-            if (to.Pinned) run.AheadB = Ahead(to.In) * run.AheadB.magnitude;
-            return run;
+            run.AheadA = new Vector2(gap.x - upward.x * run.Sag, gap.y - upward.y * run.Sag);
+            if (from.Pinned) run.AheadA = new Vector2(from.WayOut.y, -from.WayOut.x) * run.AheadA.magnitude;
+            run.AheadB = new Vector2(gap.x + upward.x * run.Sag, gap.y + upward.y * run.Sag);
+            if (to.Pinned) run.AheadB = new Vector2(to.WayIn.y, -to.WayIn.x) * run.AheadB.magnitude;
         }
 
         // Adds, to every hanging run, the wheel that sticks up furthest through it. False when none does.
         private bool LayOnWheel()
         {
             bool added = false;
-            Vector2 right = Ahead(Up);
             for (int i = stops.Count - 1; i >= 0; i--)      // backwards: a new stop goes in behind this one
             {
                 int wheel = -1;
@@ -421,7 +490,7 @@ namespace Tracks
                 if (wheel < 0) continue;
                 float along = stops[i].OutBase;
                 angle = Near(angle, along);
-                stops.Insert(i + 1, new Stop { Wheel = wheel, Rest = true, In = angle, Out = angle, InBase = along, OutBase = along, Loose = stops[i].Loose });
+                stops.Insert(i + 1, Prepare(new Stop { Wheel = wheel, Rest = true, In = angle, Out = angle, InBase = along, OutBase = along, Loose = stops[i].Loose }));
                 added = true;
             }
             return added;
@@ -439,6 +508,13 @@ namespace Tracks
             return (run.B - run.A) * (6f * t - 6f * t2) + run.AheadA * (3f * t2 - 4f * t + 1f) + run.AheadB * (3f * t2 - 2f * t);
         }
 
+        private static float Speed(Run run, float t)
+        {
+            float t2 = t * t, gap = 6f * t - 6f * t2, a = 3f * t2 - 4f * t + 1f, b = 3f * t2 - 2f * t;
+            float x = (run.B.x - run.A.x) * gap + run.AheadA.x * a + run.AheadB.x * b, y = (run.B.y - run.A.y) * gap + run.AheadA.y * a + run.AheadB.y * b;
+            return Mathf.Sqrt(x * x + y * y);
+        }
+
         private float RunLength()
         {
             float length = 0f;
@@ -447,9 +523,7 @@ namespace Tracks
                 length += Wrap(stops[i], false);
                 Run run = runs[i];
                 // Gauss's rule with five points.
-                length += 0.2844444f * Direction(run, 0.5f).magnitude
-                    + 0.2393143f * (Direction(run, 0.2307653f).magnitude + Direction(run, 0.7692347f).magnitude)
-                    + 0.1184634f * (Direction(run, 0.0469101f).magnitude + Direction(run, 0.9530899f).magnitude);
+                length += 0.2844444f * Speed(run, 0.5f) + 0.2393143f * (Speed(run, 0.2307653f) + Speed(run, 0.7692347f)) + 0.1184634f * (Speed(run, 0.0469101f) + Speed(run, 0.9530899f));
             }
             return length;
         }
@@ -508,14 +582,16 @@ namespace Tracks
         // Moves the pin to the next place on the path that is a straight-line distance away. False when the path ends first.
         private bool Step(ref Vector2 pin, ref float at, ref int segment, float distance)
         {
-            for (int i = segment; i < Points.Count - 1; i++)
+            float x = pin.x, y = pin.y, square = distance * distance;
+            for (int i = segment; i < count - 1; i++)
             {
-                if ((Points[i + 1] - pin).sqrMagnitude < distance * distance) continue;
-                Vector2 along = Points[i + 1] - Points[i], from = Points[i] - pin;
-                float a = along.sqrMagnitude, b = Vector2.Dot(along, from), c = from.sqrMagnitude - distance * distance;
+                float toX = xs[i + 1] - x, toY = ys[i + 1] - y;
+                if (toX * toX + toY * toY < square) continue;
+                float alongX = xs[i + 1] - xs[i], alongY = ys[i + 1] - ys[i], fromX = xs[i] - x, fromY = ys[i] - y;
+                float a = alongX * alongX + alongY * alongY, b = alongX * fromX + alongY * fromY, c = fromX * fromX + fromY * fromY - square;
                 float part = (-b + Mathf.Sqrt(Mathf.Max(0f, b * b - a * c))) / a;
-                pin = Points[i] + along * part;
-                at = Mathf.Lerp(Distance[i], Distance[i + 1], part);
+                pin = new Vector2(xs[i] + alongX * part, ys[i] + alongY * part);
+                at = Mathf.Lerp(ats[i], ats[i + 1], part);
                 segment = i;
                 return true;
             }
@@ -624,7 +700,11 @@ namespace Tracks
 
         private int Next(int turn) { return (turn + 1) % turns.Count; }
 
-        private static float Near(float angle, float to) { return to + Mathf.DeltaAngle(to * Mathf.Rad2Deg, angle * Mathf.Rad2Deg) * Mathf.Deg2Rad; }
+        private static float Near(float angle, float to)
+        {
+            float apart = angle - to;
+            return apart > -Mathf.PI && apart <= Mathf.PI ? angle : angle - 2f * Mathf.PI * Mathf.Ceil((apart - Mathf.PI) / (2f * Mathf.PI));
+        }
 
         private void AddArc(Vector2 centre, float radius, float start, float end)
         {

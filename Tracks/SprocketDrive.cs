@@ -26,6 +26,11 @@ namespace Tracks
         public float TakenPower { get; private set; }
         public float GivenPower { get; set; }
 
+        // A track in the air is geared to those of its side on the ground: it is held at TurnSpeed, and the torque from the engine that it can't use goes to them, N m.
+        public bool Locked { get; set; }
+        public float TakenTorque { get; private set; }
+        public float GivenTorque { get; set; }
+
         public float PinRadius { get; set; } = 1f;
 
         // A reversing gear at the hub: the drivetrain runs forward while the track runs backward.
@@ -69,21 +74,26 @@ namespace Tracks
             if (dt <= 0f) return 0f;
 
             Stepped = true;
+            Cost.Step.Start();
             BeforeStep?.Invoke();
             shaft += (Way * torque - shaft) * (1f - Mathf.Exp(-dt / ShaftGive));
             torque = shaft;
             if (GivenPower > 0f) torque += Mathf.Sign(AngularVelocity) * Mathf.Min(GivenPower / Mathf.Max(1f, Mathf.Abs(AngularVelocity)), Mathf.Max(MostGiven, Grip != null ? Grip.Most * PinRadius : 0f));
-            TakenPower = 0f;
+            torque += GivenTorque;
+            TakenPower = TakenTorque = 0f;
             float before = AngularVelocity, speed = Next(torque, 0f, dt), slowest = TurnSpeed / PinRadius;
             if (TurnTorque > 0f && Mathf.Abs(speed) > slowest)
             {
                 float braked = Next(torque, TurnTorque, dt);
                 speed = Mathf.Sign(speed) * Mathf.Max(slowest, braked * Mathf.Sign(speed));
-                TakenPower = PassedOn * Mathf.Clamp(Mathf.Abs(Left(speed, torque, dt)) - Friction, 0f, TurnTorque) * Mathf.Abs(speed);
+                float held = Mathf.Clamp(Mathf.Abs(Left(speed, torque, dt)) - Friction, 0f, TurnTorque), way = Mathf.Sign(speed);
+                if (Locked) TakenTorque = way * Mathf.Clamp(shaft * way, 0f, held);
+                else TakenPower = PassedOn * held * Mathf.Abs(speed);
             }
             Grip?.Settle(speed * PinRadius, before * PinRadius, dt);
             AngularVelocity = speed;
             AfterStep?.Invoke();
+            Cost.Step.Stop();
 
             float load = Way * (shaft - (speed - before) * outputInertia / dt);
             outputAngularVelocity = Way * AngularVelocity;
@@ -105,14 +115,46 @@ namespace Tracks
             torque -= Mathf.Sign(left) * friction;
             float free = AngularVelocity + torque / outputInertia * dt;
             if (Grip == null) return free;
-            float most = Grip.Most * PinRadius / outputInertia * dt, low = free - most, high = free + most;
-            for (int i = 0; i < 40 && high - low > 1e-5f; i++)
+            float most = Grip.Most * PinRadius / outputInertia * dt;
+            stepTorque = torque;
+            stepTime = dt;
+            return Balance(leftOver ?? (leftOver = v => Left(v, stepTorque, stepTime)), free - most, free + most);
+        }
+
+        // Where a value that falls as the speed rises gets to 0, to 1e-5. Straight lines between the two ends find it quickly; if they don't, halving does.
+        internal static float Balance(Func<float, float> left, float low, float high)
+        {
+            if (high - low <= Close) return (low + high) / 2f;
+            float atLow = left(low), atHigh = left(high);
+            if (atLow <= 0f) return low;
+            if (atHigh > 0f) return high;
+            bool halve = false;
+            for (int i = 0; i < 40 && high - low > Close; i++)
             {
-                float middle = (low + high) / 2f;
-                if (Left(middle, torque, dt) > 0f) low = middle; else high = middle;
+                float across = high - low, middle = (low + high) / 2f;
+                float straight = halve ? middle : low + across * (atLow / (atLow - atHigh));
+                if (straight - low < 0.4f * Close) straight = low + 0.4f * Close;
+                if (high - straight < 0.4f * Close) straight = high - 0.4f * Close;
+                if (!(straight > low && straight < high)) straight = middle;
+                if (!(straight > low && straight < high)) break;        // no number lies between them
+                float at = left(straight);
+                bool above = at > 0f;
+                if (above) { low = straight; atLow = at; } else { high = straight; atHigh = at; }
+                // A little past the answer, so that the other end comes close too.
+                float past = above ? straight + 0.8f * Close : straight - 0.8f * Close;
+                if (!halve && past > low && past < high)
+                {
+                    at = left(past);
+                    if (at > 0f) { low = past; atLow = at; } else { high = past; atHigh = at; }
+                }
+                halve = !halve && high - low > 0.3f * across;
             }
             return (low + high) / 2f;
         }
+
+        private const float Close = 1e-5f;      // rad/s
+        private Func<float, float> leftOver;    // made once
+        private float stepTorque, stepTime;
 
         // The torque left over if the sprocket ends the step at this speed.
         private float Left(float speed, float torque, float dt)

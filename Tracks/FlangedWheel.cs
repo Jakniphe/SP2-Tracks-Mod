@@ -8,25 +8,29 @@ using UnityEngine;
 
 namespace Tracks
 {
-    // The Churchill bogie's wheels. A stock wheel as wide as the pair does the rolling, springing and braking, and isn't seen; the bogie's own model shows the flanged wheels.
+    // The stock wheel under flanged wheels: as wide as the pair, it does the rolling, springing and braking, and isn't seen.
     internal static class FlangedWheel
     {
-        private const float RadiusPart = 0.25f, WidthPart = 0.2f;       // of the game's Tire Diameter and Width settings
+        internal const float RadiusPart = 0.25f, WidthPart = 0.2f;       // of the game's Tire Diameter and Width settings
         private const float Hidden = 1e-4f;
         private const BindingFlags Own = BindingFlags.Instance | BindingFlags.NonPublic;
 
         private static readonly FieldInfo SizeField = typeof(BaseWheelData).GetField("_size", Own), WidthField = typeof(BaseWheelData).GetField("_width", Own);
         private static readonly FieldInfo DualsField = typeof(JWheelData).GetField("_duals", Own);
-        private static readonly FieldInfo Shape = typeof(JWheelScript).GetField("_wheelScaleRoot", Own), Caliper = typeof(JWheelScript).GetField("_brakeCaliper", Own);
+        private static readonly FieldInfo Rim = typeof(JWheelScript).GetField("_rimAssembly", Own), Caliper = typeof(JWheelScript).GetField("_brakeCaliper", Own), Tyre = typeof(JWheelScript).GetField("_tireRenderer", Own), RimMesh = typeof(JWheelScript).GetField("_rimRenderer", Own);
 
         // The settings of the stock wheel.
         public static float Size(BogieData bogie) { return bogie.RollRadius * bogie.Size / RadiusPart; }
         public static float Width(BogieData bogie) { return (bogie.RailOut + 0.003f) * 2f * bogie.Size / (Size(bogie) * WidthPart); }
 
-        public static void Fit(JWheelScript wheel, BogieData bogie)
+        public static void Fit(JWheelScript wheel, BogieData bogie) { Set(wheel, Size(bogie), Width(bogie)); }
+
+        // Radius and width in metres.
+        public static void Fit(JWheelScript wheel, float radius, float width) { Set(wheel, radius / RadiusPart, width / (radius / RadiusPart * WidthPart)); }
+
+        private static void Set(JWheelScript wheel, float size, float width)
         {
             JWheelData data = wheel.Wheel;
-            float size = Size(bogie), width = Width(bogie);
             PartData part = wheel.PartScript.Part;
             if (Mathf.Abs(data.Size - size) > 1e-4f || Mathf.Abs(data.WidthPercentage - width) > 1e-3f || data.Duals || part.PartScale.HasValue)
             {
@@ -43,12 +47,31 @@ namespace Tracks
 
         public static void Hide(JWheelScript wheel)
         {
-            if (wheel == null) return;
-            foreach (FieldInfo field in new[] { Shape, Caliper })
-                if (field.GetValue(wheel) is Transform piece && piece != null && piece.localScale.y > Hidden * 2f) piece.localScale = Vector3.one * Hidden;
+            if (wheel == null || Off(Tyre.GetValue(wheel)) && Off(RimMesh.GetValue(wheel))) return;      // a rebuilt wheel has new ones
+            Draw(wheel, false);
+            foreach (Transform piece in new[] { Meshes(wheel), Caliper.GetValue(wheel) as Transform })
+                if (piece != null && piece.localScale.y > Hidden * 2f) piece.localScale = Vector3.one * Hidden;
         }
 
-        public static void Restore(JWheelScript wheel) { if (wheel.Wheel != null) Rebuild(wheel); }
+        public static void Restore(JWheelScript wheel)
+        {
+            if (wheel.Wheel == null) return;
+            Draw(wheel, true);
+            Transform meshes = Meshes(wheel);
+            if (meshes != null) meshes.localScale = Vector3.one;        // the game sizes the brake from them
+            Rebuild(wheel);
+        }
+
+        private static bool Off(object renderer) { return renderer is Renderer r && r != null && r.forceRenderingOff; }
+
+        private static void Draw(JWheelScript wheel, bool drawn)
+        {
+            foreach (Transform piece in new[] { Meshes(wheel), Caliper.GetValue(wheel) as Transform })
+                if (piece != null) foreach (Renderer renderer in piece.GetComponentsInChildren<Renderer>(true)) renderer.forceRenderingOff = !drawn;
+        }
+
+        // The tyre and the rim, without the shape beside them that the mouse takes hold of in the designer.
+        private static Transform Meshes(JWheelScript wheel) { return Rim.GetValue(wheel) is Transform rim && rim != null ? rim.parent : null; }
 
         private static void Rebuild(JWheelScript wheel) { wheel.Wheel.OnGenericDesignerPropertyChanged("_rimOffset", ""); }
 
@@ -63,18 +86,20 @@ namespace Tracks
 
     }
 
-    // Wheels on the bogies get dampers for the weight they carry. The game also rates a wheel by its own weight; the flanged wheels' weight is the bogie's, so theirs would be far too low for a tank.
+    // Wheels on the bogies get dampers for the weight they carry. The game also rates a wheel by its own weight; that would be far too low for a tank.
     [HarmonyPatch(typeof(BaseWheelScript), "UpdateWheelColliderSettings")]
     internal static class RatingPatch
     {
         private static void Postfix(BaseWheelScript __instance)
         {
             BogieData bogie = __instance is JWheelScript ? BogieData.Under(__instance.PartScript.Part) : null;
+            bool flanged = __instance is JWheelScript && FlangedPart.Of(__instance.PartScript.Part) != null;
+            if (flanged && bogie == null && __instance.WheelCollider != null) __instance.WheelCollider.MaxLoad = Mathf.Max(__instance.WheelCollider.MaxLoad, 2f * TankWeight.AtRest(__instance));
             if (bogie == null || __instance.WheelCollider == null || __instance.WheelCollider.SpringMaxLength <= 0f) return;
             __instance.WheelCollider.SpringMaxForce *= TankWeight.Correct(__instance);
             bogie.Part.PartScript.GetModifier<BogieScript>()?.Fitted(__instance);
             float weight = TankWeight.AtRest(__instance);
-            if (bogie.Shape.Flanged) __instance.WheelCollider.MaxLoad = 2f * weight;
+            if (bogie.Shape.Flanged || flanged) __instance.WheelCollider.MaxLoad = 2f * weight;
             __instance.WheelCollider.DamperBumpRate = __instance.WheelCollider.DamperReboundRate = bogie.Damper * BogieMotion.DamperRate(weight, __instance.WheelCollider.SpringMaxForce, __instance.WheelCollider.SpringMaxLength);
         }
     }

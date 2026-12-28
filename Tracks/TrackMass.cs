@@ -12,10 +12,11 @@ namespace Tracks
         private static readonly Dictionary<string, float> Solid = new Dictionary<string, float>
         {
             { "french_light", 0.9915f }, { "french_heavy", 0.8204f }, { "russian_light", 0.9978f }, { "russian_light_teeth", 0.9976f },
-            { "russian_medium", 0.9991f }, { "russian_medium_second", 0.9991f }, { "russian_heavy", 0.7396f },
+            { "russian_medium", 0.9991f }, { "russian_medium_second", 0.9991f }, { "russian_heavy", 0.7452f },
             { "british_ribbed", 0.9164f }, { "british_infantry", 0.9675f }, { "british_wwi", 1.0481f }, { "british_rail", 0.9167f },
-            { "french_light_rail", 0.9840f }, { "french_heavy_rail", 0.7980f }, { "british_infantry_rail", 0.9937f }, { "russian_light_teeth_rail", 0.9832f }, { "german_heavy_rail", 0.9914f }, { "japanese_heavy_rail", 0.9910f },
-            { "russian_light_double", 0.9960f }, { "russian_light_teeth_double", 0.9958f }
+            { "french_light_rail", 0.9840f }, { "french_heavy_rail", 0.7980f }, { "british_infantry_rail", 0.9937f }, { "russian_light_teeth_rail", 0.9832f }, { "german_heavy_rail", 0.9914f }, { "japanese_heavy_rail", 0.9910f }, { "japanese_medium_rail", 0.9915f },
+            { "russian_light_double", 0.9960f }, { "russian_light_teeth_double", 0.9958f },
+            { "french_light_double", 0.9920f }, { "french_heavy_single", 0.8156f }, { "russian_medium_double", 0.9983f }, { "russian_medium_double_second", 0.9982f }, { "russian_heavy_single", 0.7449f }, { "british_ribbed_double", 0.9194f }, { "british_infantry_double", 0.9669f }
         };
 
         // kg, and where the middle of that weight is, in the sprocket's own plane (x forward, y up). None without wheels to run round.

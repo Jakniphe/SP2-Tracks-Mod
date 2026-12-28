@@ -119,13 +119,13 @@ namespace Tracks
             Designer.HighlightedPart = pointedMarker != null ? Seen(pointedMarker) : null;
         }
 
-        // The Churchill bogie shows its wheel, so it stands for it here.
-        private static bool Wears(PartScript part) { return part.GetModifier<BogieScript>()?.Data.Shape.Flanged == true; }
+        // A Churchill bogie with wheels of its own shows those, so it stands for its wheel here.
+        private static bool Wears(PartScript part) { return part.GetModifier<BogieScript>()?.Data.OwnWheels == true; }
 
         private static PartScript Seen(Marker marker)
         {
             BogieData bogie = BogieData.Under(marker.Wheel.PartScript.Part);
-            return bogie != null && bogie.Shape.Flanged ? bogie.Script.PartScript : marker.Wheel.PartScript;
+            return bogie != null && bogie.OwnWheels ? bogie.Script.PartScript : marker.Wheel.PartScript;
         }
 
         private static bool Is(Marker marker, PartScript part) { return marker.Wheel != null && (marker.Wheel.PartScript == part || Seen(marker) == part); }
@@ -220,7 +220,7 @@ namespace Tracks
             float width = wheel.Wheel.TotalWidth * FlangedWheel.Scale(wheel.PartScript.Part).x;
             BogieData bogie = BogieData.Under(wheel.PartScript.Part);
             string said = Described(at);
-            if (!(bogie != null && bogie.Shape.Flanged) && TrackSize.OnGuides(sprocket.Data.GuideRows, at, width, wheel.Wheel.Duals)) said += ", runs into the guides";
+            if (!(bogie != null && bogie.Shape.Flanged) && FlangedPart.Of(wheel.PartScript.Part) == null && TrackSize.OnGuides(sprocket.Data.GuideRows, at, width, wheel.Wheel.Duals)) said += ", runs into the guides";
             if (Mathf.Abs(at) + width / 2f > sprocket.Data.Size.HalfWidth + 0.003f) said += ", over the edge of the track";
             if (bogie != null && bogie.Short > 0f) said += "; Inside needs " + Mathf.CeilToInt(bogie.Short * 100f) + " cm more Stand-off on the sprocket";
             else if (bogie != null && bogie.Cramped) said += "; the arm is in the way, more Stand-off on the sprocket makes room";

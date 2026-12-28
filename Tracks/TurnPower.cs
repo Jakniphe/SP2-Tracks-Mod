@@ -51,20 +51,22 @@ namespace Tracks
             if (!all.Contains(sprocket)) all.Add(sprocket);
         }
 
-        // This outside track's share of the power the turn takes from the inside tracks, W.
+        // This outside track's share of the power the turn takes from the inside tracks, W. All pull alike, so the outermost, which goes the longest way, gets the most.
         public static float FromInside(SprocketScript outside)
         {
             if (!Crafts.TryGetValue(outside.PartScript.Aircraft, out List<SprocketScript> all)) return 0f;
             float power = 0f;
-            int sharing = 0;
+            float together = 0f, own = Pace(outside);
             foreach (SprocketScript s in all)
             {
                 if (!SprocketScript.Works(s) || s.Drive == null || s.PartScript.Aircraft != outside.PartScript.Aircraft) continue;
-                if (s.Side == outside.Side) sharing++;
+                if (s.Side == outside.Side) together += Pace(s);
                 else if (s.Drive.AngularVelocity * outside.Drive.AngularVelocity > 0f) power += s.Drive.TakenPower;
             }
-            return power / Mathf.Max(1, sharing);
+            return power * own / Mathf.Max(own, together);
         }
+
+        private static float Pace(SprocketScript s) { return Mathf.Max(0.1f, Mathf.Abs(s.TrackSpeed)); }
 
         // The first track on the other side, if any.
         public static SprocketScript Opposite(SprocketScript sprocket)
